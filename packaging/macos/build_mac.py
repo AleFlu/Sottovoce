@@ -52,7 +52,7 @@ from pathlib import Path
 # ============================================================
 
 APP_NAME        = "Sottovoce"
-APP_VERSION     = "1.0.0"
+APP_VERSION     = "1.0.1"
 BUNDLE_ID       = "it.videoSRT.app"
 
 # Percorsi: tutto è risolto dalla posizione di questo file, quindi lo script

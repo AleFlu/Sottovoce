@@ -167,7 +167,7 @@ def main():
 
     app = QApplication(sys.argv)
     app.setApplicationName("Sottovoce")
-    app.setApplicationVersion("1.0.0")
+    app.setApplicationVersion("1.0.1")
     app.setOrganizationName("Video SRT")
 
     # ---- Font IBM Plex (prima del tema: il QSS li richiama per nome) ----
