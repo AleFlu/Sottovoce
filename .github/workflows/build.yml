@@ -1,0 +1,86 @@
+name: Build app
+
+# Compila l'app per macOS (Apple Silicon) e Windows e ne lancia l'autotest
+# (`--self-test`: ffmpeg, encoder, VAD, Qt, piccola esportazione video). Su macOS controlla
+# anche che non ci siano librerie caricate da fuori dal bundle. Lanciata a mano, gli artefatti
+# si scaricano dalla pagina dell'esecuzione; su un tag v* (git tag v1.0.0 && git push origin
+# v1.0.0) crea anche la release con i due zip, quelli che scaricano i comandi di install/.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  macos:
+    name: macOS (Apple Silicon)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: ffmpeg
+        run: brew install ffmpeg
+      - name: Ambiente
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/python -m pip install -r app/requirements.txt pyinstaller
+      - name: Build, controllo librerie e autotest
+        run: .venv/bin/python packaging/macos/build_mac.py --clean --no-dmg
+      - name: Pacchetto
+        run: ditto -c -k --keepParent dist/Sottovoce.app Sottovoce-macOS-arm64.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Sottovoce-macOS-arm64
+          path: Sottovoce-macOS-arm64.zip
+          retention-days: 14
+
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      # ffmpeg statico (build "essentials" di gyan.dev): un solo .exe da includere
+      - name: ffmpeg
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip -OutFile ffmpeg.zip
+          Expand-Archive ffmpeg.zip -DestinationPath ffmpeg_tmp
+          $exe = Get-ChildItem ffmpeg_tmp -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          Copy-Item $exe.FullName packaging/windows/ffmpeg.exe
+      - name: Dipendenze
+        run: python -m pip install --upgrade pip && python -m pip install -r app/requirements.txt pyinstaller
+      - name: Build e autotest
+        run: python packaging/windows/build_windows.py --clean
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Sottovoce-Windows
+          path: dist/Sottovoce
+          retention-days: 14
+
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [macos, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+      # I nomi dei file sono quelli che cercano install/macos.sh e install/windows.ps1
+      - name: Pacchetti
+        run: |
+          cp artifacts/Sottovoce-macOS-arm64/Sottovoce-macOS-arm64.zip .
+          (cd artifacts/Sottovoce-Windows && zip -qry ../../Sottovoce-Windows.zip .)
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --generate-notes
+          Sottovoce-macOS-arm64.zip Sottovoce-Windows.zip

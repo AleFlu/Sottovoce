@@ -1,0 +1,57 @@
+# Ambienti virtuali
+venv/
+venv_intel/
+.venv/
+.venv-intel/
+env/
+
+# Build PyInstaller
+build/
+dist/
+*.manifest
+
+# Cache Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.egg-info/
+
+# Test
+.pytest_cache/
+.coverage
+htmlcov/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon?
+
+# Windows
+Thumbs.db
+desktop.ini
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Autosave app (generati a runtime)
+autosave_*.v2srt
+
+# Log
+*.log
+
+# Modelli Whisper scaricati localmente
+_build_model
+models/
+
+# ffmpeg statico x86_64 per la build Intel (binario GPL, non ridistribuito)
+packaging/macos/intel/bin/
+
+# Cache tool
+.ruff_cache/
+# ffmpeg statico per la build Windows (scaricato dalla CI o a mano, non ridistribuito)
+packaging/windows/ffmpeg.exe
+_build_speakers
