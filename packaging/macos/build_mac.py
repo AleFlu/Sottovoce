@@ -52,7 +52,7 @@ from pathlib import Path
 # ============================================================
 
 APP_NAME        = "Sottovoce"
-APP_VERSION     = "1.0.1"
+APP_VERSION     = "1.0.2"
 BUNDLE_ID       = "it.videoSRT.app"
 
 # Percorsi: tutto è risolto dalla posizione di questo file, quindi lo script
@@ -265,7 +265,7 @@ def build(sign_id: str | None = None, with_model: bool = False):
     if sign_id:
         _sign(app_path, sign_id)
     else:
-        print("ℹ️   Code signing saltato (usa --sign per firmare).")
+        _seal_adhoc(app_path)
 
     return app_path
 
@@ -349,8 +349,9 @@ def _patch_info_plist(app_path: Path):
         data = plistlib.load(f)
 
     data.setdefault("CFBundleIdentifier",       BUNDLE_ID)
-    data.setdefault("CFBundleShortVersionString", APP_VERSION)
-    data.setdefault("CFBundleVersion",           APP_VERSION)
+    # assegnate, non setdefault: PyInstaller scrive già "0.0.0"
+    data["CFBundleShortVersionString"] = APP_VERSION
+    data["CFBundleVersion"]            = APP_VERSION
     data["NSHighResolutionCapable"]      = True
     data["NSMicrophoneUsageDescription"] = "Sottovoce utilizza il microfono per la trascrizione audio."
     data["NSAppleEventsUsageDescription"] = "Automazione per apertura file."
@@ -371,6 +372,15 @@ def _patch_info_plist(app_path: Path):
         plistlib.dump(data, f)
 
     print("✅  Info.plist aggiornato.")
+
+
+def _seal_adhoc(app_path: Path):
+    """Rifirma ad-hoc il bundle dopo le modifiche all'Info.plist. PyInstaller lo firma prima:
+    senza questa firma il sigillo non corrisponde e macOS dice che l'app è danneggiata
+    quando arriva dal browser, invece di offrire "Apri comunque"."""
+    run(["codesign", "--force", "--sign", "-", str(app_path)])
+    run(["codesign", "--verify", "--strict", str(app_path)])
+    print("ℹ️   Firma ad-hoc (usa --sign per firmare con un certificato).")
 
 
 def _macho_files(app_path: Path) -> list[Path]:
