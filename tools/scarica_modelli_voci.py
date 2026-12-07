@@ -59,6 +59,12 @@ def _fetch(url: str) -> bytes:
         sys.exit(f"❌  Download non riuscito ({exc}): {url}")
 
 
+def _say(text: str) -> None:
+    """Stampa anche su una console che non ha "✓" (Windows con l'uscita in una pipe: cp1252)."""
+    enc = getattr(sys.stdout, "encoding", None) or "utf-8"
+    print(text.encode(enc, "replace").decode(enc))
+
+
 def _write(rel: str, data: bytes, digest: str) -> None:
     if _sha256(data) != digest:
         sys.exit(f"❌  SHA-256 diverso per {rel}: file non scritto")
@@ -67,7 +73,7 @@ def _write(rel: str, data: bytes, digest: str) -> None:
     tmp = path.with_suffix(path.suffix + ".part")
     tmp.write_bytes(data)
     tmp.replace(path)
-    print(f"✓ {rel} ({len(data) / 1e6:.1f} MB)")
+    _say(f"✓ {rel} ({len(data) / 1e6:.1f} MB)")
 
 
 def main() -> int:
@@ -82,7 +88,7 @@ def main() -> int:
     url, rel, digest = EMBEDDING
     if not _ok(DEST / rel, digest):
         _write(rel, _fetch(url), digest)
-    print(f"Modelli delle voci pronti in {DEST}")
+    _say(f"Modelli delle voci pronti in {DEST}")
     return 0
 
 
