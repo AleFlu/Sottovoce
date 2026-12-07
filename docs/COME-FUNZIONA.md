@@ -132,6 +132,8 @@ flowchart TD
    non segue istruzioni, imita lo stile del testo che lo precede. Il **glossario** aggiunge nomi,
    marchi e termini inglesi da scrivere così come sono; arriva a Whisper come una breve frase
    nella lingua del video, perché una frase in un'altra lingua finiva copiata nei sottotitoli.
+   Misurato su clip italiane e inglesi, il glossario non aggiunge errori: in italiano le parole
+   sbagliate restano le stesse, in inglese scendono dal 20,0 % al 16,9 %.
    Ogni parola esce con inizio, fine e probabilità.
 5. **Parlato saltato.** Se il VAD dice "qui c'è voce" ma Whisper non ha scritto nulla, quel
    tratto viene ritrascritto da solo; le parole "stirate" su molti secondi vengono sostituite.
@@ -159,7 +161,7 @@ pyannote 3.0 e impronta della voce 3D-Speaker, circa 40 MB in tutto).
 - L'impaginazione va a capo a ogni cambio di voce.
 - Nei film due battute brevi e complete diventano un **dialogo** su due righe (`- …` / `- …`,
   come nella guida Netflix); nei reel mai.
-- Nell'editor si dà un nome a ogni voce ("Persona 1" → "Nico"); i nomi restano nel `.v2srt`.
+- Nell'editor si dà un nome a ogni voce ("Persona 1" → "Luca"); i nomi restano nel `.v2srt`.
 
 Costa circa 10 secondi in più per ogni minuto di audio. Senza sherpa-onnx o senza i modelli
 l'app trascrive lo stesso e la Home dice perché la funzione non è disponibile.
@@ -301,7 +303,10 @@ veloce, a testo identico. L'app impara la velocità vera e la usa per le stime.
   e il clic destro propone per primo il termine.
 - **Timeline grande** (⌘⇧E): monitor sopra e forma d'onda a tutta larghezza.
 - **Schermo intero** del video con i sottotitoli: doppio clic sul monitor.
-- Tutto si fa anche da tastiera; le scorciatoie principali sono nel README.
+- Tutto si fa anche da tastiera; le scorciatoie principali sono nel README. Entrando
+  nell'editor il focus va alla tabella, così **Spazio** fa partire il video invece di premere
+  il primo pulsante della finestra (prima metteva il video a schermo intero). Spazio su un
+  pulsante lo preme e in un campo di testo scrive uno spazio, come ci si aspetta.
 
 ---
 
@@ -431,10 +436,15 @@ interrotto riparte da dove era arrivato.
 
 | Cosa | macOS | Windows |
 |---|---|---|
+| L'app, installata col comando in una riga | `/Applications/Sottovoce.app` (o `~/Applications` se non si può scrivere in Applicazioni) | `%LOCALAPPDATA%\Programs\Sottovoce`, con i collegamenti nel menu Start e sul desktop |
 | Log (`videosrt.log`), autosave, cache delle traduzioni, serrature | `~/Library/Caches/VideoSRT` | `%LOCALAPPDATA%\VideoSRT` |
 | Impostazioni (finestra, ultime scelte, velocità misurate, recenti) | `~/Library/Preferences/com.videosrt.v2.plist` | registro, `HKCU\Software\VideoSRT\v2` |
 
 Su Linux la cartella cache è `~/.cache/VideoSRT`.
+
+Le cartelle e le impostazioni si chiamano ancora **VideoSRT**, il primo nome dell'app: così chi
+aggiorna una versione vecchia ritrova preferenze, autosave e profili `.vsrtconfig`. Il nome
+Sottovoce è quello che si vede (finestra, splash, app compilata).
 
 ---
 
@@ -444,17 +454,20 @@ Su Linux la cartella cache è `~/.cache/VideoSRT`.
 
 ```
 app/
-├── main.py               avvio, splash, autotest (--self-test)
+├── main.py               avvio, splash, versione
+├── self_test.py          autotest dell'app compilata (--self-test)
 ├── engine.py             la pipeline di trascrizione
 ├── platform_support.py   l'unico posto che sa su che sistema gira
 ├── core/                 la logica, senza interfaccia
 │   ├── subtitle_model.py         sottotitoli e progetto
+│   ├── subtitle_table_model.py   il modello della tabella, i tempi scritti, gli avvisi
 │   ├── subtitle_layout.py        impaginazione e regole di lettura
 │   ├── transcription_config.py   impostazioni e profili .vsrtconfig
 │   ├── transcription_worker.py   thread della trascrizione
 │   ├── diarization.py            chi parla
 │   ├── whisper_models.py         catalogo, consiglio e download dei modelli Whisper
 │   ├── translation*.py           prompt, cache, modelli, ridivisione delle frasi
+│   ├── translation_worker.py     thread della traduzione
 │   ├── translator.py             il collegamento con llama.cpp
 │   ├── translate_project.py      traduzione di un progetto intero
 │   ├── language_versions.py      esportare italiano, originale o bilingue
@@ -469,16 +482,18 @@ app/
 │   ├── work_locks.py             coda fra copie dell'app
 │   └── audio_player.py           riproduzione e seek
 ├── ui/                   l'interfaccia (PySide6)
-│   ├── main_window.py            finestra, menu, schede dei progetti
+│   ├── main_window.py, project_tab_bar.py   finestra, menu, schede dei progetti
 │   ├── project_widget.py         un progetto: le tre tab e il loro stato
 │   ├── home_widget.py, progress_widget.py, result_widget.py
-│   ├── workspace.py, subtitle_timeline.py, inspector_widget.py, waveform_widget.py
+│   ├── editor_tab.py, workspace.py, subtitle_timeline.py, inspector_widget.py
+│   ├── waveform_widget.py, review_marks.py, find_replace_dialog.py
 │   ├── preview_area.py, transport_bar.py
 │   ├── export_tab.py, export_panel.py, export_dialogs.py
 │   └── theme.py, brand.py, icons.py, widgets.py, prefs.py
 └── tests/                circa 1500 test (pytest, interfaccia senza schermo)
 packaging/                setup e build per macOS (Apple Silicon, Intel) e Windows
 install/                  comandi di installazione in una riga (macOS, Windows)
+.github/workflows/        CI (lint e test) e build con la release
 tools/                    download dei modelli delle voci
 docs/                     questa guida e la GIF del README
 ```
@@ -504,13 +519,40 @@ docs/                     questa guida e la GIF del README
 - **CI** (`.github/workflows/ci.yml`): lint e test a ogni push su macOS, Windows e Ubuntu.
 - **Build** (`.github/workflows/build.yml`, a mano o sui tag `v*`): compila l'app per macOS
   Apple Silicon e Windows e lancia l'autotest dell'app finita. Su un tag `v*` pubblica la
-  release con i due zip che scaricano i comandi di `install/`.
+  release (vedi sotto).
 - **Autotest** (`app/self_test.py`, `--self-test`): controlla nell'app compilata FFmpeg e i suoi
   encoder, CTranslate2, il VAD, Qt Multimedia, i font, il download in un processo a parte, la
   traduzione se c'è, ed esporta un piccolo video.
 - **Build in locale**: `bash packaging/macos/apple-silicon/build.sh`,
   `bash packaging/macos/intel/build.sh`, `python packaging\windows\build_windows.py`. Dettagli
   in [`packaging/`](../packaging/README.md).
+
+### Rilascio e installazione in una riga
+
+```mermaid
+flowchart LR
+    A[git tag v1.2.0<br/>git push --tags] --> B[build.yml<br/>app macOS e Windows<br/>+ autotest]
+    B --> C[Release su GitHub<br/>Sottovoce-macOS-arm64.zip<br/>Sottovoce-Windows.zip]
+    C --> D["install/macos.sh<br/>curl … | bash"]
+    C --> E["install/windows.ps1<br/>irm … | iex"]
+```
+
+- Una versione nuova si pubblica con un tag `v*` (il numero sta in `app/main.py` e in
+  `packaging/macos/build_mac.py`). Il job `release` aspetta le due build, ne fa gli zip e crea
+  la release con le note generate da GitHub.
+- I comandi di `install/` scaricano sempre l'**ultima** release
+  (`releases/latest/download/…`), quindi per aggiornare basta rilanciarli.
+- **macOS** (`install/macos.sh`): controlla che sia un Mac Apple Silicon e che l'app non sia
+  aperta, scompatta con `ditto`, sostituisce la versione vecchia, toglie la quarantena e apre
+  l'app.
+- **Windows** (`install/windows.ps1`): scompatta in `%LOCALAPPDATA%\Programs\Sottovoce`
+  (niente permessi di amministratore) con .NET, perché `Expand-Archive` cambia fra Windows
+  PowerShell e PowerShell 7; sblocca i file, crea i collegamenti e avvia l'app.
+- Un file scaricato con `curl` o `irm` non porta il segno "scaricato da internet" che mettono i
+  browser: per questo Gatekeeper e SmartScreen non bloccano l'app, che non è firmata.
+- `app/tests/test_install_scripts.py` prova i due script con uno zip finto servito da un
+  piccolo server locale, come farebbe GitHub, e controlla che scarichino proprio i file che
+  la release pubblica.
 
 ---
 
