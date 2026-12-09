@@ -1,0 +1,180 @@
+"""
+test_name_search_dialog.py — Finestra "Cerca nomi" e pulsante accanto al glossario della Home:
+ricerca all'apertura, caselle non spuntate, messaggi (nessuna pagina, nessun nome, errore),
+finestra chiusa durante la ricerca, pulsante grigio senza rete, nomi aggiunti dopo quelli
+scritti a mano. Ricerche finte: mai la rete vera.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication, QDialog
+
+from core import name_search
+from core.name_search import NameSearchError, PageHit
+from ui import home_widget, network_status
+from ui.name_search_dialog import NameSearchDialog
+from ui.network_status import NetworkStatus
+
+
+def _wait_until(cond, timeout=5.0):
+    end = time.monotonic() + timeout
+    while not cond():
+        if time.monotonic() > end:
+            raise AssertionError("condizione non raggiunta")
+        QApplication.processEvents()
+        time.sleep(0.01)
+
+
+def _online():
+    return NetworkStatus(lambda: True)
+
+
+def test_dialog_searches_on_open_and_lists_unchecked_names(app):
+    d = NameSearchDialog("Dune", "it", _online(),
+                         search=lambda t, l: [PageHit("Dune (film 2021)", "")],
+                         names=lambda p, l: ["Paul Atreides", "Arrakis"])
+    _wait_until(lambda: d.names_list.count() == 2)
+    assert d.page_combo.currentText() == "Dune (film 2021)"
+    assert d.chosen_names() == [] and not d.add_btn.isEnabled()
+    d.names_list.item(1).setCheckState(Qt.Checked)
+    assert d.chosen_names() == ["Arrakis"] and d.add_btn.isEnabled()
+
+
+def test_dialog_other_page_reloads_names(app):
+    asked = []
+
+    def names(page, lang):
+        asked.append(page)
+        return [page.split()[0] + "Nome"]
+    d = NameSearchDialog("Dune", "it", _online(),
+                         search=lambda t, l: [PageHit("Dune (film 2021)", ""),
+                                              PageHit("Dune (romanzo)", "")],
+                         names=names)
+    _wait_until(lambda: d.names_list.count() == 1)
+    d.page_combo.setCurrentIndex(1)
+    _wait_until(lambda: asked[-1] == "Dune (romanzo)" and d.names_list.count() == 1)
+
+
+def test_dialog_empty_title_does_not_search(app):
+    called = []
+    d = NameSearchDialog("", "it", _online(),
+                         search=lambda t, l: called.append(t) or [], names=lambda p, l: [])
+    for _ in range(5):
+        QApplication.processEvents()
+    assert called == [] and d.title_edit.text() == ""
+
+
+def test_dialog_no_pages_message(app):
+    d = NameSearchDialog("VID 20240501", "it", _online(),
+                         search=lambda t, l: [], names=lambda p, l: [])
+    _wait_until(lambda: "Nessuna pagina trovata" in d.status_lbl.text())
+    assert d.search_btn.isEnabled()
+
+
+def test_dialog_error_message_and_retry(app):
+    def boom(t, l):
+        raise NameSearchError("Wikipedia non risponde. Controlla la connessione.")
+    d = NameSearchDialog("Dune", "it", _online(), search=boom, names=lambda p, l: [])
+    _wait_until(lambda: "non risponde" in d.status_lbl.text())
+    assert d.search_btn.isEnabled()
+
+
+def test_dialog_no_names_message(app):
+    d = NameSearchDialog("Dune", "ja", _online(),
+                         search=lambda t, l: [PageHit("デューン", "")], names=lambda p, l: [])
+    _wait_until(lambda: "Nessun nome trovato" in d.status_lbl.text())
+
+
+def test_dialog_closed_while_searching_ignores_late_result(app):
+    gate = threading.Event()
+    names_called = []
+
+    def slow(t, l):
+        gate.wait(5)
+        return [PageHit("Dune", "")]
+    d = NameSearchDialog("Dune", "it", _online(), search=slow,
+                         names=lambda p, l: names_called.append(p) or ["Leto"])
+    d.reject()
+    d.deleteLater()
+    QApplication.processEvents()
+    gate.set()
+    _wait_until(lambda: not name_search._RUNNING)
+    for _ in range(5):
+        QApplication.processEvents()
+    assert names_called == []
+
+
+def test_dialog_goes_offline(app):
+    net = _online()
+    d = NameSearchDialog("", "it", net, search=lambda t, l: [], names=lambda p, l: [])
+    net.set_online(False)
+    assert not d.search_btn.isEnabled()
+    assert d.status_lbl.text() == "Serve internet: scrivi i nomi a mano"
+
+
+def test_network_status_signal_only_on_change(app):
+    net = NetworkStatus(lambda: True)
+    seen = []
+    net.changed.connect(seen.append)
+    net.set_online(True)
+    net.set_online(False)
+    net.set_online(False)
+    assert seen == [False] and not net.online()
+
+
+def test_home_button_disabled_offline(app, monkeypatch):
+    net = NetworkStatus(lambda: False)
+    monkeypatch.setattr(network_status, "shared", lambda: net)
+    home = home_widget.HomeWidget()
+    assert not home.name_search_btn.isEnabled()
+    assert home.name_search_btn.toolTip() == "Serve internet: scrivi i nomi a mano"
+    net.set_online(True)
+    assert home.name_search_btn.isEnabled()
+    assert home.name_search_btn.toolTip() != "Serve internet: scrivi i nomi a mano"
+
+
+def test_home_adds_chosen_names_after_typed_glossary(app, monkeypatch):
+    monkeypatch.setattr(network_status, "shared", _online)
+
+    class FakeDialog:
+        args = None
+
+        def __init__(self, title, lang, network, parent=None):
+            FakeDialog.args = (title, lang)
+
+        def exec(self):
+            return QDialog.Accepted
+
+        def chosen_names(self):
+            return ["Usul", "rossi"]
+    monkeypatch.setattr(home_widget, "NameSearchDialog", FakeDialog)
+    home = home_widget.HomeWidget()
+    home._source_path = "/x/Dune.Part.Two.2024.1080p.mkv"
+    home.lang_combo.setCurrentIndex(home.lang_combo.findData("en"))
+    home.glossary_edit.setText("Rossi, Harkonnen")
+    home._open_name_search()
+    assert FakeDialog.args == ("Dune Part Two", "en")
+    assert home.glossary_edit.text() == "Rossi, Harkonnen, Usul"
+
+
+def test_home_cancelled_dialog_leaves_glossary(app, monkeypatch):
+    monkeypatch.setattr(network_status, "shared", _online)
+
+    class FakeDialog:
+        def __init__(self, *a, **k):
+            pass
+
+        def exec(self):
+            return QDialog.Rejected
+
+        def chosen_names(self):
+            return ["Usul"]
+    monkeypatch.setattr(home_widget, "NameSearchDialog", FakeDialog)
+    home = home_widget.HomeWidget()
+    home.glossary_edit.setText("Rossi")
+    home._open_name_search()
+    assert home.glossary_edit.text() == "Rossi"

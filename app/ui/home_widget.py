@@ -39,20 +39,24 @@ from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame,
     QPushButton, QComboBox, QLineEdit, QSpinBox, QSizePolicy,
     QBoxLayout, QButtonGroup, QFileDialog, QScrollArea, QSplitter, QStackedLayout,
-    QToolTip,
+    QToolTip, QDialog,
 )
 
 from core.constants import (
     SUPPORTED_AUDIO_EXTS, SUPPORTED_MEDIA_EXTS, SUPPORTED_SUBTITLE_EXTS,
 )
 from core.spelling import SPELLER
-from core.transcription_config import AUTO_LANGUAGE, TranscriptionConfig, parse_glossary
+from core.name_extraction import title_from_filename
+from core.name_search import wiki_language
+from core.transcription_config import (
+    AUTO_LANGUAGE, TranscriptionConfig, merge_glossary, parse_glossary)
 from core.translation_models import (
     CUSTOM_PATH_SETTINGS_KEY, SPEED_SETTINGS_KEY, default_secs_per_cue,
     llama_unavailable_reason, resolve_model, speed_key, translation_minutes)
 from ui.prefs import RECENT_KEY, add_recent, default_config, read_list
 from ui.widgets import DepsBanner, ElidedLabel, SwitchPill, ToggleSwitch, fmt_size
-from ui import icons, theme
+from ui import icons, network_status, theme
+from ui.name_search_dialog import NameSearchDialog
 import platform_support
 
 
@@ -140,6 +144,19 @@ def _line_edit_ss() -> str:
         f" selection-background-color: {c('acc_fill')}; selection-color: {c('acc_ink')}; }}"
         f"QLineEdit:hover {{ border-color: {c('line_2')}; }}"
         f"QLineEdit:focus {{ border: 1px solid {c('focus')}; }}"
+    )
+
+
+def _secondary_btn_ss() -> str:
+    """Pulsante bordato accanto a un campo (come "Cambia" della zona di rilascio)."""
+    c = theme.c
+    return (
+        f"QPushButton {{ background: transparent; border: 1px solid {c('line')};"
+        f" border-radius: 4px; color: {c('text')}; font-size: 13px; padding: 0 10px; }}"
+        f"QPushButton:hover {{ background: {c('raise')}; border-color: {c('line_2')}; }}"
+        f"QPushButton:pressed {{ background: {c('raise')}; }}"
+        f"QPushButton:disabled {{ color: {c('dim')}; border-color: {c('line')}; }}"
+        + theme.focus_rule("QPushButton", 4)
     )
 
 
@@ -496,7 +513,7 @@ class HomeWidget(QWidget):
                  self.format_picker.film_btn, self.format_picker.reel_btn,
                  self.format_picker.dynamic_toggle, self.speakers_combo,
                  self._more_box.header, self.model_combo, self.glossary_edit,
-                 self.vad_toggle, self.accuracy_toggle,
+                 self.name_search_btn, self.vad_toggle, self.accuracy_toggle,
                  self.start_btn]
         for a, b in zip(chain, chain[1:]):
             QWidget.setTabOrder(a, b)
@@ -531,6 +548,7 @@ class HomeWidget(QWidget):
         self.lang_combo.setStyleSheet(ss)
         self.target_combo.setStyleSheet(ss)
         self.glossary_edit.setStyleSheet(_line_edit_ss())
+        self.name_search_btn.setStyleSheet(_secondary_btn_ss())
         self.vad_toggle._apply_palette()
         self.accuracy_toggle._apply_palette()
         self.format_picker.apply_palette()
@@ -849,7 +867,21 @@ class HomeWidget(QWidget):
         self.glossary_edit.setStyleSheet(_line_edit_ss())
         self.glossary_edit.textChanged.connect(self._on_glossary_text)
         self.glossary_edit.setText(", ".join(self._config.decoding.glossary))
-        gl.addWidget(self.glossary_edit)
+        g_line = QHBoxLayout()
+        g_line.setSpacing(8)
+        g_line.addWidget(self.glossary_edit, 1)
+        # Cerca nomi: i nomi del film da Wikipedia (unica funzione che va in rete)
+        self.name_search_btn = QPushButton("Cerca nomi")
+        self.name_search_btn.setAccessibleName("Cerca nomi")
+        self.name_search_btn.setMinimumHeight(30)
+        self.name_search_btn.setCursor(Qt.PointingHandCursor)
+        self.name_search_btn.setStyleSheet(_secondary_btn_ss())
+        self.name_search_btn.clicked.connect(self._open_name_search)
+        g_line.addWidget(self.name_search_btn)
+        gl.addLayout(g_line)
+        self._network = network_status.shared()
+        self._network.changed.connect(self._update_name_search_btn)
+        self._update_name_search_btn()
         lay.addWidget(row_g)
 
         # Filtro VAD
@@ -1123,6 +1155,22 @@ class HomeWidget(QWidget):
         self._set_format(config.readability.subtitle_format)
         self._set_speakers(config.speakers)
         self._update_config_label()
+
+    def _update_name_search_btn(self, *_):
+        online = self._network.online()
+        self.name_search_btn.setEnabled(online)
+        self.name_search_btn.setToolTip(
+            "Cerca su Wikipedia i nomi del film dal titolo del file e scegli quali aggiungere"
+            if online else network_status.OFFLINE_HINT)
+
+    def _open_name_search(self) -> None:
+        """Nomi del film da Wikipedia; quelli spuntati vanno in fondo al glossario."""
+        dialog = NameSearchDialog(title_from_filename(self._source_path or ""),
+                                  wiki_language(self.lang_combo.currentData()),
+                                  self._network, self)
+        if dialog.exec() == QDialog.Accepted:
+            self.glossary_edit.setText(
+                merge_glossary(self.glossary_edit.text(), dialog.chosen_names()))
 
     def _on_glossary_text(self, text: str) -> None:
         """Le parole del glossario non sono errori nel controllo ortografico dell'editor."""
