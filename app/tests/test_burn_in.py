@@ -183,6 +183,18 @@ def test_command_overlays_and_reencodes_audio(tmp_path):
     assert cmd[-1] == "out.mp4" and "-progress pipe:1" in joined
 
 
+def test_command_with_a_trim_seeks_the_source(tmp_path):
+    cmd = b.build_command("ffmpeg", "in.mov", tmp_path / "l", "o.mp4",
+                          b.parse_probe(_MOV), [], start=12.5, length=30.0)
+    i = cmd.index("in.mov")
+    assert cmd[i - 5:i + 1] == ["-ss", "12.5", "-t", "30", "-i", "in.mov"]
+
+
+def test_command_without_a_trim_does_not_seek(tmp_path):
+    cmd = b.build_command("ffmpeg", "in.mov", tmp_path / "l", "o.mp4", b.parse_probe(_MOV), [])
+    assert "-ss" not in cmd and "-t" not in cmd
+
+
 def test_command_copies_aac_audio_and_keeps_every_track(tmp_path):
     cmd = " ".join(b.build_command("ffmpeg", "in.mp4", tmp_path / "l", "o.mp4",
                                    b.parse_probe(_HDR), []))
@@ -402,3 +414,30 @@ def test_highlight_frames_draw_the_active_word(app, tmp_path):
     first, second = QImage(str(tmp_path / "sub_00000.png")), QImage(str(tmp_path / "sub_00001.png"))
     assert first != second
     assert "sub_00001.png" in listing.read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(_FFMPEG is None, reason="ffmpeg non installato")
+def test_real_export_with_a_trim_is_only_the_chosen_part(app, tmp_path):
+    src = tmp_path / "sorgente.mov"
+    subprocess.run([_FFMPEG, "-hide_banner", "-loglevel", "error",
+                    "-f", "lavfi", "-i", "color=c=white:size=320x240:rate=25",
+                    "-f", "lavfi", "-i", "sine=frequency=440", "-t", "4",
+                    "-c:v", "mpeg4", "-c:a", "pcm_s16le", "-y", str(src)], check=True)
+    out = tmp_path / "tagliato.mp4"
+    progress = []
+    # sottotitolo già spostato: da 0,5 a 1,0 s del pezzo tagliato (1,5–2,0 nell'originale)
+    b.burn_in(str(src), [(0.5, 1.0, "MMMMMM")], str(out), on_progress=progress.append,
+              start=1.0, end=3.0)
+    assert progress[-1] == 1.0 and progress == sorted(progress)
+    probe = b.probe(_FFMPEG, str(out))
+    assert probe.duration == pytest.approx(2.0, abs=0.15)
+    style = r.style_for(320, 240)
+    y = 240 - style.bottom_margin - style.pad_v - 2
+    assert _frame(out, 0.75, tmp_path / "d.png").pixelColor(160, y).lightness() < 160
+    assert _frame(out, 1.6, tmp_path / "e.png").pixelColor(160, y).lightness() > 230
+
+
+def test_worker_keeps_the_trim_without_hiding_start(app):
+    w = b.BurnInWorker("in.mp4", [], "out.mp4", start=2.0, end=5.0)
+    assert (w.trim_start, w.trim_end) == (2.0, 5.0)
+    assert callable(w.start)

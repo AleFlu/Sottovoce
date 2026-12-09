@@ -14,8 +14,8 @@ Si interfaccia con AudioPlayer tramite metodi diretti e ricevendo i suoi segnali
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, QTimer, Signal, Slot
-from PySide6.QtGui import QFont, QFontMetrics
+from PySide6.QtCore import QRectF, Qt, QTimer, Signal, Slot
+from PySide6.QtGui import QFont, QFontMetrics, QPainter
 from PySide6.QtWidgets import (
     QWidget, QHBoxLayout, QLabel, QLayout, QSlider, QStyle, QStyleOptionSlider,
     QComboBox, QToolButton, QFrame, QSizePolicy
@@ -70,10 +70,103 @@ def _ms_to_full_label(ms: int) -> str:
             f".{total_ms % 1000:03d}")
 
 
+# Maniglie del taglio: presa larga verso l'interno, distanza per afferrarle, pezzo minimo
+_GRIP_W = 8
+_GRIP_H = 14
+_GRAB_PX = 9
+_MIN_TRIM_MS = 500
+
+
 class _SeekSlider(QSlider):
-    """Slider che salta direttamente alla posizione cliccata (non a passi di pagina)."""
+    """Slider che salta direttamente alla posizione cliccata (non a passi di pagina), con
+    le due maniglie del taglio all'esportazione: di partenza ai due estremi (tutto il
+    video); trascinate scelgono il pezzo da tenere, fuori dal quale la barra è scura.
+
+    Segnali: ``trim_moved(ms)`` durante il trascinamento di una maniglia,
+    ``trim_released(inizio_ms, fine_ms o None)`` al rilascio (None = fino alla fine)."""
+
+    trim_moved = Signal(int)
+    trim_released = Signal(int, object)
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self._duration_ms = 0
+        self._trim_start = 0
+        self._trim_end: int | None = None
+        self._grabbed: str = ""          # "start" | "end" durante il trascinamento
+        self.setMouseTracking(True)
+
+    # ── Taglio ────────────────────────────────────────────────────────────────
+
+    def set_duration(self, ms: int) -> None:
+        self._duration_ms = max(0, int(ms))
+        self.update()
+
+    def set_trim(self, start_ms: int, end_ms: int | None) -> None:
+        self._trim_start = max(0, int(start_ms))
+        self._trim_end = None if end_ms is None else int(end_ms)
+        self.update()
+
+    def trim(self) -> tuple:
+        return (self._trim_start, self._trim_end)
+
+    def _end_ms(self) -> int:
+        return self._duration_ms if self._trim_end is None else self._trim_end
+
+    def _span(self) -> tuple:
+        """(x iniziale, larghezza utile) del binario, come il marcatore della posizione."""
+        opt = QStyleOptionSlider()
+        self.initStyleOption(opt)
+        groove = self.style().subControlRect(QStyle.CC_Slider, opt, QStyle.SC_SliderGroove, self)
+        handle = self.style().subControlRect(QStyle.CC_Slider, opt, QStyle.SC_SliderHandle, self)
+        return groove.x() + handle.width() / 2, max(1, groove.width() - handle.width())
+
+    def x_for_ms(self, ms: float) -> float:
+        x0, span = self._span()
+        if self._duration_ms <= 0:
+            return x0
+        return x0 + span * min(1.0, max(0.0, ms / self._duration_ms))
+
+    def ms_for_x(self, x: float) -> int:
+        x0, span = self._span()
+        return round(min(1.0, max(0.0, (x - x0) / span)) * self._duration_ms)
+
+    def _handle_at(self, x: float) -> str:
+        """La maniglia sotto ``x`` ("start", "end" o "")."""
+        if self._duration_ms <= 0 or not self.isEnabled():
+            return ""
+        xs, xe = self.x_for_ms(self._trim_start), self.x_for_ms(self._end_ms())
+        # la presa sta verso l'interno: [ per l'inizio, ] per la fine
+        near_s = xs - _GRAB_PX <= x <= xs + _GRIP_W + _GRAB_PX / 2
+        near_e = xe - _GRIP_W - _GRAB_PX / 2 <= x <= xe + _GRAB_PX
+        if near_s and near_e:
+            return "start" if x <= (xs + xe) / 2 else "end"
+        return "start" if near_s else "end" if near_e else ""
+
+    def _move_grabbed(self, x: float) -> None:
+        ms = self.ms_for_x(x)
+        if self._grabbed == "start":
+            limit = self._end_ms() - _MIN_TRIM_MS
+            self._trim_start = max(0, min(ms, limit))
+            shown = self._trim_start
+        else:
+            limit = self._trim_start + _MIN_TRIM_MS
+            end = min(self._duration_ms, max(ms, limit))
+            self._trim_end = None if end >= self._duration_ms else end
+            shown = self._end_ms()
+        self.update()
+        self.trim_moved.emit(shown)
+
+    # ── Mouse ─────────────────────────────────────────────────────────────────
 
     def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            grabbed = self._handle_at(event.position().x())
+            if grabbed:
+                self._grabbed = grabbed
+                self._move_grabbed(event.position().x())
+                event.accept()
+                return
         if event.button() == Qt.LeftButton and self.maximum() > self.minimum():
             opt = QStyleOptionSlider()
             self.initStyleOption(opt)
@@ -92,6 +185,54 @@ class _SeekSlider(QSlider):
                 self.setValue(value)
         super().mousePressEvent(event)
 
+    def mouseMoveEvent(self, event):
+        if self._grabbed:
+            self._move_grabbed(event.position().x())
+            event.accept()
+            return
+        if not event.buttons():
+            near = self._handle_at(event.position().x())
+            self.setCursor(Qt.SizeHorCursor if near else Qt.ArrowCursor)
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if self._grabbed and event.button() == Qt.LeftButton:
+            self._move_grabbed(event.position().x())
+            self._grabbed = ""
+            self.trim_released.emit(self._trim_start, self._trim_end)
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+    # ── Disegno ───────────────────────────────────────────────────────────────
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self._duration_ms <= 0:
+            return
+        p = QPainter(self)
+        try:
+            p.setRenderHint(QPainter.Antialiasing, True)
+            h = self.height()
+            xs, xe = self.x_for_ms(self._trim_start), self.x_for_ms(self._end_ms())
+            x0, span = self._span()
+            shade = theme.qcolor("panel")
+            shade.setAlpha(190)
+            if xs > x0:
+                p.fillRect(QRectF(0, 0, xs, h), shade)
+            if xe < x0 + span:
+                p.fillRect(QRectF(xe, 0, self.width() - xe, h), shade)
+            color = theme.qcolor("acc" if self.isEnabled() else "faint")
+            top = (h - _GRIP_H) / 2
+            for x, inward in ((xs, 1), (xe, -1)):
+                p.fillRect(QRectF(x - 1, 0, 2, h), color)
+                grip = QRectF(x if inward > 0 else x - _GRIP_W, top, _GRIP_W, _GRIP_H)
+                p.setPen(Qt.NoPen)
+                p.setBrush(color)
+                p.drawRoundedRect(grip, 2, 2)
+        finally:
+            p.end()
+
 
 class TransportBar(QWidget):
     """
@@ -105,6 +246,8 @@ class TransportBar(QWidget):
     loop_toggled = Signal(bool)
     fullscreen_requested = Signal()
     tall_timeline_toggled = Signal(bool)   # timeline grande per regolare i tempi
+    # taglio all'esportazione scelto con le maniglie: (inizio s, fine s o None = fino alla fine)
+    trim_changed = Signal(float, object)
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -200,6 +343,8 @@ class TransportBar(QWidget):
         self.seek_slider.sliderReleased.connect(self._on_seek_released)
         # click sul binario e tastiera: valueChanged fuori da un trascinamento
         self.seek_slider.valueChanged.connect(self._on_seek_value_changed)
+        self.seek_slider.trim_moved.connect(self._on_trim_moved)
+        self.seek_slider.trim_released.connect(self._on_trim_released)
         layout.addSpacing(10)
         layout.addWidget(self.seek_slider, 1)
         layout.addSpacing(10)
@@ -314,7 +459,8 @@ class TransportBar(QWidget):
     def focus_chain(self) -> list:
         """Controlli nell'ordine di Tab (sinistra → destra)."""
         return [self.btn_play, self.btn_stop, self.seek_slider, self.volume_slider,
-                self.btn_slower, self.rate_combo, self.btn_faster, self.btn_loop, self.btn_fullscreen, self.btn_tall]
+                self.btn_slower, self.rate_combo, self.btn_faster, self.btn_loop,
+                self.btn_fullscreen, self.btn_tall]
 
     # ----------------------------------------------------------------
     # Tema
@@ -439,6 +585,7 @@ class TransportBar(QWidget):
     @Slot(int)
     def _on_duration_changed(self, ms: int):
         self._duration_ms = ms
+        self.seek_slider.set_duration(ms)
         self.label_dur.setText("/ " + _ms_to_full_label(ms))
 
     @Slot(str)
@@ -520,6 +667,18 @@ class TransportBar(QWidget):
     # ----------------------------------------------------------------
     # Helpers
     # ----------------------------------------------------------------
+
+    def set_trim(self, start: float, end: float | None) -> None:
+        """Mostra il taglio del progetto sulle maniglie (secondi; fine None = fino alla fine)."""
+        self.seek_slider.set_trim(round(start * 1000), None if end is None else round(end * 1000))
+
+    def _on_trim_moved(self, ms: int) -> None:
+        # si vede il fotogramma dove si taglia
+        if self._player:
+            self._player.seek(ms)
+
+    def _on_trim_released(self, start_ms: int, end_ms) -> None:
+        self.trim_changed.emit(start_ms / 1000, None if end_ms is None else end_ms / 1000)
 
     def set_fullscreen_available(self, available: bool) -> None:
         """Il pulsante schermo intero è attivo solo con un video nel monitor."""

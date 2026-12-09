@@ -163,3 +163,74 @@ def test_write_error_is_shown(project, tmp_path, monkeypatch):
     monkeypatch.setattr(QMessageBox, "critical", staticmethod(lambda *a: errors.append(a[2])))
     project._on_tab_export_srt()
     assert errors and "disco pieno" in errors[0]
+
+
+# ── Taglio all'esportazione ──────────────────────────────────────────────────
+
+def test_text_formats_follow_the_project_trim(tmp_path):
+    project = SubtitleProject(trim_start=1.0, trim_end=None)
+    path = str(tmp_path / "tagliato.srt")
+    export_formats.write(_subs(), path, ".srt", project=project)
+    text = open(path, encoding="utf-8").read()
+    assert "00:00:00,000 --> 00:00:00,500\nPrima riga" in text
+    assert "00:00:01,000 --> 00:00:02,000\nSeconda" in text
+
+
+def test_the_project_file_keeps_everything(tmp_path):
+    project = SubtitleProject(trim_start=1.0, trim_end=2.5)
+    path = str(tmp_path / "intero.v2srt")
+    export_formats.write(_subs(), path, ".v2srt", project=project)
+    loaded, _ = load_project(path)
+    assert [(s.start, s.end) for s in loaded.subtitles] == [(0.0, 1.5), (2.0, 3.0)]
+    assert (loaded.trim_start, loaded.trim_end) == (1.0, 2.5)
+
+
+def test_trim_from_the_seek_bar_is_undoable_and_reaches_the_export_tab(project):
+    project.workspace.timeline.load_subtitles(_subs())
+    project.export_tab.refresh([], _subs(), "/video/clip.mp4", False)
+    project.workspace.preview.transport.trim_changed.emit(1.0, 2.5)
+    assert (project.project.trim_start, project.project.trim_end) == (1.0, 2.5)
+    assert project.workspace.preview.transport.seek_slider.trim() == (1000, 2500)
+    assert project.export_tab.trim_row.start_edit.text() == "00:01.000"
+    # l'anteprima SRT mostra già i tempi tagliati
+    assert "00:00:00,000 --> 00:00:00,500" in project.export_tab._panel._preview.toPlainText()
+    project.workspace.timeline.undo_stack.undo()
+    assert (project.project.trim_start, project.project.trim_end) == (0.0, None)
+    assert project.export_tab.trim_row.start_edit.text() == "00:00.000"
+
+
+def test_trim_typed_in_the_export_tab(project):
+    project.export_tab.refresh([], _subs(), "/video/clip.mp4", False)
+    project.export_tab.set_media_duration(10.0)
+    row = project.export_tab.trim_row
+    row.end_edit.setText("00:02.500")
+    row.end_edit.editingFinished.emit()
+    assert (project.project.trim_start, project.project.trim_end) == (0.0, 2.5)
+    row.start_edit.setText("non è un tempo")
+    row.start_edit.editingFinished.emit()
+    assert row.start_edit.text() == "00:00.000"          # torna com'era
+    row.start_edit.setText("00:03.000")                  # dopo la fine: non vale
+    row.start_edit.editingFinished.emit()
+    assert project.project.trim_start == 0.0
+    row.reset_btn.click()
+    assert (project.project.trim_start, project.project.trim_end) == (0.0, None)
+    assert row.end_edit.text() == "00:10.000"
+
+
+def test_export_tab_srt_is_trimmed(project, tmp_path, monkeypatch):
+    project.export_tab.refresh([], _subs(), "/video/clip.mp4", False)
+    project.workspace.preview.transport.trim_changed.emit(1.0, None)
+    _save_to(monkeypatch, tmp_path / "tab.srt")
+    project._on_tab_export_srt()
+    assert "00:00:01,000 --> 00:00:02,000" in (tmp_path / "tab.srt").read_text(encoding="utf-8")
+
+
+def test_export_window_says_when_there_is_a_trim(project):
+    panel = project._export_panel
+    project.project.subtitles = _subs()
+    panel.refresh_from_project()
+    assert not panel.trim_lbl.isVisibleTo(panel)
+    project._set_trim((12.0, 220.0))
+    panel.refresh_from_project()
+    assert panel.trim_lbl.isVisibleTo(panel)
+    assert "00:12.000 – 03:40.000" in panel.trim_lbl.text()

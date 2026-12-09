@@ -10,6 +10,7 @@ Schema:
   "source_path": "/path/al/video.mp4",
   "settings": { ... },           # opzionale (salvato se disponibile)
   "caption_style": "evidenza",   # opzionale: stile dei sottotitoli sul video
+  "trim": {"start": 12.5, "end": null},   # opzionale: taglio all'esportazione
   "speaker_names": {"1": "Luca"}, # opzionale: nomi dati alle voci
   "subtitle_format": "reel",     # opzionale: formato della trascrizione
   "speakers_setting": "2",       # opzionale: voci scelte per la trascrizione
@@ -59,7 +60,26 @@ def save_project(project: SubtitleProject, output_path: str,
     for key in _OPTIONAL_STRINGS:
         if getattr(project, key):
             data[key] = getattr(project, key)
+    if project.trim_start > 0 or project.trim_end is not None:
+        data["trim"] = {"start": project.trim_start, "end": project.trim_end}
     _write_text(output_path, json.dumps(data, ensure_ascii=False, indent=2))
+
+
+def _number(value) -> Optional[float]:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value) if value >= 0 else None
+
+
+def _read_trim(raw) -> Tuple[float, Optional[float]]:
+    """Taglio salvato (campo facoltativo); valori non validi = tutto il video."""
+    if not isinstance(raw, dict):
+        return 0.0, None
+    start = _number(raw.get("start")) or 0.0
+    end = _number(raw.get("end"))
+    if end is not None and end <= start:
+        return 0.0, None
+    return start, end
 
 
 def load_project(path: str) -> Tuple[SubtitleProject, Dict]:
@@ -113,6 +133,7 @@ def load_project(path: str) -> Tuple[SubtitleProject, Dict]:
     for key in _OPTIONAL_STRINGS:
         value = data.get(key)
         setattr(project, key, value if isinstance(value, str) else "")
+    project.trim_start, project.trim_end = _read_trim(data.get("trim"))
 
     settings = data.get("settings") or {}
     if not isinstance(settings, dict):

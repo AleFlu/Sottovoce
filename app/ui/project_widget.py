@@ -36,12 +36,13 @@ from PySide6.QtWidgets import (
 import platform_support
 from core import export_formats
 from core.burn_in import BurnInWorker
+from core.export_range import trim_subtitles
 from core.subtitle_model import SubtitleProject
 from core.transcription_config import AUTO_LANGUAGE, TranscriptionConfig, project_summary
 from core.translation_models import (
     CUSTOM_PATH_SETTINGS_KEY, cached_path, current_key, current_model, enough_space,
     llama_unavailable_reason, resolve_model)
-from core.undo_commands import CaptionStyleCommand, ReplaceSubtitlesCommand
+from core.undo_commands import CaptionStyleCommand, ReplaceSubtitlesCommand, TrimCommand
 from core.whisper_models import hub_cache_dir
 from core.v2srt_io import load_project, is_v2srt, save_project, EXTENSION as V2SRT_EXT
 from core import subtitle_render
@@ -274,6 +275,10 @@ class ProjectWidget(QWidget):
         self.export_tab.save_v2srt_requested.connect(self._on_tab_save_v2srt)
         self.export_tab.export_video_requested.connect(self._on_tab_export_video)
         self.export_tab.caption_style_changed.connect(self._on_caption_style_chosen)
+        # Taglio all'esportazione: maniglie sulla barra sotto il video e riga della tab
+        self.workspace.preview.transport.trim_changed.connect(self._on_trim_chosen)
+        self.export_tab.trim_edited.connect(self._on_trim_chosen)
+        self.workspace.preview.player.duration_changed.connect(self._on_media_duration)
 
     # ── Tab switching ──────────────────────────────────────────────────────────
 
@@ -477,6 +482,8 @@ class ProjectWidget(QWidget):
         self.project.source_language = self._video_language
         self.project.target_language = ""
         self.project.translation_model = ""
+        # video appena trascritto: di partenza si esporta tutto
+        self.project.trim_start, self.project.trim_end = 0.0, None
 
     def _maybe_translate(self, segments: list, source_path: str, detected: str) -> bool:
         """Se serve la traduzione la fa partire e restituisce True: il progetto
@@ -653,6 +660,7 @@ class ProjectWidget(QWidget):
         self._refresh_project_info()
         self._set_caption_style(
             subtitle_render.default_caption_style(self.project.subtitle_format))
+        self._set_trim((self.project.trim_start, self.project.trim_end))
 
         n = len(segments)
         self.status_text.emit(f"{n} sottotitoli · Trascrizione completata")
@@ -743,6 +751,7 @@ class ProjectWidget(QWidget):
         self.workspace.load_content(project.subtitles, project.source_path,
                                     project.speaker_names)
         self._set_caption_style(project.caption_style)
+        self._set_trim((project.trim_start, project.trim_end))
         self._refresh_project_info()
 
     def _refresh_project_info(self) -> None:
@@ -770,6 +779,25 @@ class ProjectWidget(QWidget):
         self.project.caption_style = key
         self.workspace.preview.set_caption_style(key)
         self.export_tab.set_caption_style(key)
+
+    def _on_trim_chosen(self, start: float, end) -> None:
+        """Taglio scelto con le maniglie o scritto nella tab: una modifica annullabile."""
+        old = (self.project.trim_start, self.project.trim_end)
+        new = (float(start), None if end is None else float(end))
+        if new != old:
+            self.workspace.timeline.undo_stack.push(TrimCommand(self._set_trim, old, new))
+        else:
+            self._set_trim(old)     # valore rifiutato o uguale: si rimostra quello vero
+
+    def _set_trim(self, trim: tuple) -> None:
+        """Taglio del progetto: maniglie, riga della tab Esportazione ed esportazioni."""
+        start, end = trim
+        self.project.trim_start, self.project.trim_end = start, end
+        self.workspace.preview.transport.set_trim(start, end)
+        self.export_tab.set_trim(start, end)
+
+    def _on_media_duration(self, ms: int) -> None:
+        self.export_tab.set_media_duration(ms / 1000)
 
     def _load_srt(self, path: str):
         if not self.confirm_discard_changes():
@@ -921,7 +949,9 @@ class ProjectWidget(QWidget):
 
         if self._burn_worker is not None:
             return
-        subs = [s for s in self.export_tab.current_subtitles() if s.text.strip()]
+        start, end = self.project.trim_start, self.project.trim_end
+        subs = [s for s in trim_subtitles(self.export_tab.current_subtitles(), start, end)
+                if s.text.strip()]
         cues = [(s.start, s.end, s.text) for s in subs]
         words = [word_spans(s) for s in subs]
         caption = subtitle_render.caption_style(self.project.caption_style)
@@ -959,7 +989,8 @@ class ProjectWidget(QWidget):
         dlg.setAutoReset(False)
         dlg.setMinimumDuration(0)
         dlg.setValue(0)
-        worker = BurnInWorker(src, cues, path, caption=caption, words=words)
+        worker = BurnInWorker(src, cues, path, caption=caption, words=words,
+                              start=start, end=end)
         self._burn_worker, self._burn_dialog = worker, dlg
         worker.progress.connect(lambda v: dlg.setValue(int(v * 1000)))
         worker.done.connect(self._on_burn_done)
@@ -1095,6 +1126,7 @@ class ProjectWidget(QWidget):
         self.workspace.timeline.load_subtitles([])
         self.workspace.mark_saved()
         self._set_caption_style("")
+        self._set_trim((0.0, None))
         self._refresh_project_info()
 
     def confirm_discard_changes(self, include_result: bool = True) -> bool:

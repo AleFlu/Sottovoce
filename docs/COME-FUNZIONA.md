@@ -345,6 +345,21 @@ sempre tutto, qualunque lingua sia scelta.
 Le scorciatoie **YouTube Studio**, **Vimeo** e **Premiere / DaVinci** copiano o salvano l'SRT
 pronto per quei programmi.
 
+### Taglio: esportare solo un pezzo
+
+Sulla barra di posizione sotto il video ci sono due **maniglie** (la presa larga verso
+l'interno), una per lato. Di partenza stanno ai due estremi, quindi si esporta tutto il video.
+Trascinandole si sceglie il pezzo da tenere: fuori dal pezzo la barra è scura, e mentre si
+trascina il video va al punto della maniglia. Nella tab Esportazione la riga **Taglio**
+mostra inizio, fine e durata; i tempi si possono scrivere per correggerli al millisecondo, e
+**Tutto il video** toglie il taglio.
+
+Il taglio vale per tutte le esportazioni: file di sottotitoli, video, "Pubblica direttamente"
+e la finestra Esporta (⌘S). I sottotitoli fuori dal pezzo spariscono, quelli a cavallo dei
+bordi vengono accorciati, e i tempi ripartono da 0. Il progetto `.v2srt` invece salva sempre
+tutto, insieme al taglio, che si ritrova riaprendolo e si annulla con ⌘Z. Codice in
+`core/export_range.py`.
+
 ### Video con i sottotitoli impressi
 
 ```mermaid

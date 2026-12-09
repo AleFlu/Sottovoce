@@ -1135,3 +1135,83 @@ def test_rate_buttons_step_the_speed(app):
     assert bar.rate_combo.currentData() == 0.75
     assert bar.btn_faster in bar.focus_chain() and bar.btn_slower in bar.focus_chain()
     bar.deleteLater()
+
+
+# ── Maniglie del taglio sulla barra di posizione ──────────────────────────────
+
+@pytest.fixture
+def trim_bar(app):
+    from ui.transport_bar import TransportBar
+    bar = TransportBar()
+    player = _StubPlayer()
+    player.playing = False
+    bar.bind_player(player)
+    bar._on_source_ready()
+    player.duration_changed.emit(240_000)       # 4 minuti
+    bar.resize(1200, 46)
+    bar.show()
+    QApplication.processEvents()
+    changes = []
+    bar.trim_changed.connect(lambda a, b: changes.append((a, b)))
+    yield bar, player, changes
+    bar.close()
+    bar.deleteLater()
+
+
+def _drag_handle(widget, x0, x1):
+    y = widget.height() // 2
+    QTest.mousePress(widget, Qt.LeftButton, Qt.NoModifier, QPoint(round(x0), y))
+    QTest.mouseMove(widget, QPoint(round((x0 + x1) / 2), y))
+    QTest.mouseMove(widget, QPoint(round(x1), y))
+    QTest.mouseRelease(widget, Qt.LeftButton, Qt.NoModifier, QPoint(round(x1), y))
+
+
+def test_trim_handles_start_at_the_ends(trim_bar):
+    bar, _player, _changes = trim_bar
+    s = bar.seek_slider
+    assert s.trim() == (0, None)
+    assert s.x_for_ms(0) < s.x_for_ms(240_000)
+
+
+def test_dragging_the_start_handle_trims_and_shows_the_frame(trim_bar):
+    bar, player, changes = trim_bar
+    s = bar.seek_slider
+    _drag_handle(s, s.x_for_ms(0), s.x_for_ms(60_000))
+    assert len(changes) == 1
+    start, end = changes[0]
+    assert start == pytest.approx(60.0, abs=1.0) and end is None
+    assert player.seeks and player.seeks[-1] == pytest.approx(60_000, abs=1000)
+
+
+def test_dragging_the_end_handle_trims_the_end(trim_bar):
+    bar, _player, changes = trim_bar
+    s = bar.seek_slider
+    _drag_handle(s, s.x_for_ms(240_000), s.x_for_ms(200_000))
+    start, end = changes[-1]
+    assert start == 0.0 and end == pytest.approx(200.0, abs=1.0)
+
+
+def test_the_handles_never_cross(trim_bar):
+    bar, _player, changes = trim_bar
+    s = bar.seek_slider
+    bar.set_trim(100.0, 150.0)
+    _drag_handle(s, s.x_for_ms(150_000), s.x_for_ms(20_000))
+    start, end = changes[-1]
+    assert start == 100.0 and end >= 100.5
+
+
+def test_back_to_the_end_means_no_end(trim_bar):
+    bar, _player, changes = trim_bar
+    s = bar.seek_slider
+    bar.set_trim(0.0, 150.0)
+    _drag_handle(s, s.x_for_ms(150_000), s.width() + 50)
+    assert changes[-1] == (0.0, None)
+
+
+def test_a_click_away_from_the_handles_still_seeks(trim_bar):
+    bar, player, changes = trim_bar
+    s = bar.seek_slider
+    x = round(s.x_for_ms(120_000))
+    QTest.mouseClick(s, Qt.LeftButton, Qt.NoModifier, QPoint(x, s.height() // 2))
+    assert changes == []
+    assert player.seeks and player.seeks[-1] == pytest.approx(120_000, abs=1500)

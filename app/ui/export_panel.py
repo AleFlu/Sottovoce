@@ -20,6 +20,8 @@ import platform_support
 from ui import theme
 from core import export_formats
 from core.export_formats import BY_EXT, FORMATS, with_ext
+from core.export_range import is_trimmed
+from core.subtitle_table_model import format_timestamp
 from core.srt_io import default_output_for
 from ui.export_dialogs import resolve_existing
 
@@ -58,6 +60,12 @@ class ExportPanel(QWidget):
         self.fmt_hint = QLabel(FORMATS[0].hint)
         self.fmt_hint.setObjectName("exportPanelHint")
         outer.addWidget(self.fmt_hint)
+        # taglio del progetto (maniglie sotto il video): vale anche qui, tranne per il progetto
+        self.trim_lbl = QLabel("")
+        self.trim_lbl.setObjectName("exportPanelHint")
+        self.trim_lbl.setWordWrap(True)
+        self.trim_lbl.setVisible(False)
+        outer.addWidget(self.trim_lbl)
         outer.addSpacing(8)
 
         # ---- Percorso ----
@@ -177,6 +185,12 @@ class ExportPanel(QWidget):
                 self.path_edit.clear()
         self.save_btn.setEnabled(bool(proj and proj.subtitles))
         self.result_card.setVisible(False)
+        trimmed = bool(proj) and is_trimmed(proj.trim_start, proj.trim_end)
+        if trimmed:
+            end = "fine" if proj.trim_end is None else format_timestamp(proj.trim_end)
+            self.trim_lbl.setText(f"Taglio: {format_timestamp(proj.trim_start)} – {end}"
+                                  " (il progetto .v2srt salva comunque tutto)")
+        self.trim_lbl.setVisible(trimmed)
 
     # ---- Browse ----
 

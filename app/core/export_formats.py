@@ -2,7 +2,8 @@
 export_formats.py — I formati in cui si esportano i sottotitoli, in un posto solo.
 
 Li usano la finestra Esporta (⌘S), la tab Esportazione e il menu dell'editor: stessa
-etichetta, stesso filtro dei file e stessa scrittura (atomica, ``core.srt_io``) ovunque.
+etichetta, stesso filtro dei file, stessa scrittura (atomica, ``core.srt_io``) e stesso
+taglio all'esportazione ovunque.
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from core.export_range import trim_subtitles
 from core.srt_io import write_ass, write_srt, write_txt, write_vtt
 from core.subtitle_model import Subtitle, SubtitleProject
 from core.v2srt_io import EXTENSION as V2SRT_EXT, save_project
@@ -54,8 +56,11 @@ def write(subtitles: List[Subtitle], path: str, ext: str, source_path: str = "",
 
     Il titolo dentro l'ASS è il nome del video (``source_path``), altrimenti quello del
     file. Il progetto .v2srt salva ``project`` con questi sottotitoli (o un progetto nuovo
-    sul video ``source_path``).
+    sul video ``source_path``). Negli altri formati vale il taglio di ``project``
+    (``core.export_range``): solo quel pezzo, con i tempi che partono da 0.
     """
+    if project is not None and ext != V2SRT_EXT:
+        subtitles = trim_subtitles(subtitles, project.trim_start, project.trim_end)
     if ext == ".srt":
         write_srt(subtitles, path)
     elif ext == ".vtt":

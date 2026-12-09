@@ -61,10 +61,12 @@ class _FakeWorker(QObject):
     created = []
     outcome = ("done", None)
 
-    def __init__(self, source, cues, output, parent=None, *, caption=None, words=None):
+    def __init__(self, source, cues, output, parent=None, *, caption=None, words=None,
+                 start=0.0, end=None):
         super().__init__(parent)
         self.source, self.cues, self.output = source, cues, output
         self.caption, self.words = caption, words
+        self.trim_start, self.trim_end = start, end
         self.cancel_requested = False
         _FakeWorker.created.append(self)
 
@@ -218,3 +220,15 @@ def test_going_back_to_the_same_style_is_not_a_change(project):
     combo.setCurrentIndex(combo.findData("contorno"))
     combo.setCurrentIndex(combo.findData("classico"))
     assert not pw.workspace.is_modified()
+
+
+def test_export_video_with_a_trim_sends_only_that_piece(project, monkeypatch):
+    pw, tmp = project
+    monkeypatch.setattr(QFileDialog, "getSaveFileName",
+                        lambda *a, **k: (str(tmp / "pezzo.mp4"), a[3]))
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: 0)
+    pw.workspace.preview.transport.trim_changed.emit(1.0, None)
+    pw._on_tab_export_video()
+    w = _FakeWorker.created[0]
+    assert (w.trim_start, w.trim_end) == (1.0, None)
+    assert w.cues == [(0.0, 0.5, "Ciao a tutti")]       # spostato: il pezzo parte da 0

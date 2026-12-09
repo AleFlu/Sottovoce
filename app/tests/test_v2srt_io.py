@@ -179,3 +179,24 @@ def test_old_v2srt_has_empty_translation_fields(tmp_path, project):
     q, _ = load_project(str(tmp_path / "b.v2srt"))
     assert (q.source_language, q.target_language, q.translation_model) == ("", "", "")
     assert not q.is_translated()
+
+
+def test_v2srt_roundtrip_trim(tmp_path):
+    project = SubtitleProject(subtitles=[Subtitle(1.0, 2.0, "ciao")])
+    project.trim_start, project.trim_end = 12.5, 220.0
+    path = tmp_path / "taglio.v2srt"
+    save_project(project, str(path))
+    loaded, _ = load_project(str(path))
+    assert (loaded.trim_start, loaded.trim_end) == (12.5, 220.0)
+
+
+def test_v2srt_without_trim_means_whole_video(tmp_path):
+    project = SubtitleProject(subtitles=[Subtitle(1.0, 2.0, "ciao")])
+    path = tmp_path / "intero.v2srt"
+    save_project(project, str(path))
+    assert "trim" not in json.loads(path.read_text(encoding="utf-8"))
+    loaded, _ = load_project(str(path))
+    assert (loaded.trim_start, loaded.trim_end) == (0.0, None)
+    project.trim_start, project.trim_end = 3.0, None
+    project.clear()
+    assert (project.trim_start, project.trim_end) == (0.0, None)

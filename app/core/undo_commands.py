@@ -468,3 +468,20 @@ class CaptionStyleCommand(QUndoCommand):
 
     def undo(self):
         self._apply(self._old)
+
+
+class TrimCommand(QUndoCommand):
+    """Taglio all'esportazione ``(inizio, fine)`` (dato del progetto): passa dalla pila di
+    annullamento perché conti come modifica non salvata. Ogni trascinamento è un passo."""
+
+    def __init__(self, apply: Callable[[tuple], None], old: tuple, new: tuple):
+        super().__init__("Taglio della clip")
+        self._apply = apply
+        self._old = tuple(old)
+        self._new = tuple(new)
+
+    def redo(self):
+        self._apply(self._new)
+
+    def undo(self):
+        self._apply(self._old)

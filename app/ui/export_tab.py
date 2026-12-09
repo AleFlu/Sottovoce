@@ -14,19 +14,22 @@ API pubblica:
 from __future__ import annotations
 
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QSyntaxHighlighter, QTextCharFormat
 from PySide6.QtWidgets import (
+    QLineEdit,
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLayout, QPushButton,
     QFrame, QSizePolicy, QScrollArea, QStackedWidget, QPlainTextEdit, QComboBox,
 )
 
 from core.constants import SUPPORTED_VIDEO_EXTS
+from core.export_range import MIN_LENGTH_S, is_trimmed, trim_subtitles
 from core.language_versions import BILINGUAL, ORIGINAL, TRANSLATED, language_version
 from core.subtitle_render import CAPTION_STYLES, DEFAULT_STYLE
 from core.subtitle_model import Subtitle
+from core.subtitle_table_model import format_timestamp, parse_timestamp
 from ui.widgets import ElidedLabel
 from ui import icons, theme
 import platform_support
@@ -176,6 +179,7 @@ class ExportTab(QWidget):
     save_v2srt_requested  = Signal()
     export_video_requested = Signal()
     caption_style_changed = Signal(str)   # chiave di core.subtitle_render.CAPTION_STYLES
+    trim_edited = Signal(float, object)   # taglio scritto a mano: (inizio s, fine s o None)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -208,6 +212,8 @@ class ExportTab(QWidget):
         self._panel.btn_v2srt.clicked.connect(self.save_v2srt_requested)
         self._panel.btn_video.clicked.connect(self.export_video_requested)
         self._panel.style_row.changed.connect(self.caption_style_changed)
+        self.trim_row = self._panel.trim_row
+        self.trim_row.edited.connect(self.trim_edited)
         self._panel.language_row.combo.currentIndexChanged.connect(self._show_panel)
 
         self._stack.setCurrentIndex(0)
@@ -252,7 +258,7 @@ class ExportTab(QWidget):
             self._stack.setCurrentIndex(0)
             return
         self._panel.update_info(
-            subtitles=self.current_subtitles(),
+            subtitles=self.export_subtitles(),
             source_path=self._source_path,
             has_editor_subs=self._has_editor_subs,
             is_modified=self._is_modified,
@@ -264,6 +270,22 @@ class ExportTab(QWidget):
         row = self._panel.language_row
         which = row.combo.currentData() if row.isVisibleTo(self._panel) else TRANSLATED
         return language_version(self._subtitles, which, self._subtitle_format)
+
+    def export_subtitles(self) -> List[Subtitle]:
+        """Quelli della lingua scelta, tagliati come all'esportazione (anteprima e
+        "Pubblica direttamente", che non passano da ``core.export_formats``)."""
+        start, end = self.trim_row.trim()
+        return trim_subtitles(self.current_subtitles(), start, end)
+
+    def set_trim(self, start: float, end: Optional[float]) -> None:
+        """Mostra il taglio del progetto (senza emettere ``trim_edited``)."""
+        self.trim_row.set_trim(start, end)
+        if self._stack.currentIndex() == 1:
+            self._show_panel()
+
+    def set_media_duration(self, seconds: float) -> None:
+        """Durata del video (per la fine e la durata del pezzo nella riga Taglio)."""
+        self.trim_row.set_duration(seconds)
 
     def project_subtitles(self) -> List[Subtitle]:
         """I sottotitoli del progetto come sono (per il .v2srt, che tiene tutto)."""
@@ -312,6 +334,105 @@ class _CaptionStyleRow(QWidget):
         self.combo.blockSignals(True)
         self.combo.setCurrentIndex(max(0, idx))
         self.combo.blockSignals(False)
+
+
+class _TrimRow(QWidget):
+    """Riga "Taglio": il pezzo di video da esportare. Segue le maniglie della barra sotto il
+    video; i tempi si possono anche scrivere (stessi formati dell'editor)."""
+
+    edited = Signal(float, object)   # (inizio s, fine s o None = fino alla fine)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("exportStyleRow")
+        self.setFixedHeight(56)
+        self._start = 0.0
+        self._end: Optional[float] = None
+        self._duration = 0.0
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(14, 0, 14, 0)
+        lay.setSpacing(10)
+        title = QLabel("Pezzo da esportare")
+        title.setObjectName("exportTitle")
+        lay.addWidget(title)
+        lay.addStretch(1)
+        self.start_edit = self._time_edit("Inizio del pezzo da esportare", "inizio")
+        self.end_edit = self._time_edit("Fine del pezzo da esportare", "fine del video")
+        for text, edit in (("Inizio", self.start_edit), ("Fine", self.end_edit)):
+            lbl = QLabel(text)
+            lbl.setObjectName("exportTrimHint")
+            lbl.setBuddy(edit)
+            lay.addWidget(lbl)
+            lay.addWidget(edit)
+        self.length_lbl = QLabel("")
+        self.length_lbl.setObjectName("exportTrimHint")
+        lay.addWidget(self.length_lbl)
+        self.reset_btn = QPushButton("Tutto il video")
+        self.reset_btn.setObjectName("secondary")
+        self.reset_btn.setAutoDefault(False)
+        self.reset_btn.clicked.connect(lambda: self.edited.emit(0.0, None))
+        lay.addWidget(self.reset_btn)
+        self.start_edit.editingFinished.connect(self._start_finished)
+        self.end_edit.editingFinished.connect(self._end_finished)
+        self._show()
+
+    def _time_edit(self, name: str, placeholder: str) -> QLineEdit:
+        edit = QLineEdit()
+        edit.setAccessibleName(name)
+        edit.setPlaceholderText(placeholder)
+        edit.setToolTip(f"{name}: trascina le maniglie sulla barra sotto il video, "
+                        "o scrivi il tempo (es. 1:05.250)")
+        edit.setFixedWidth(edit.fontMetrics().horizontalAdvance("00:00:00.000") + 24)
+        return edit
+
+    def trim(self) -> tuple:
+        return (self._start, self._end)
+
+    def set_trim(self, start: float, end: Optional[float]) -> None:
+        self._start, self._end = start, end
+        self._show()
+
+    def set_duration(self, seconds: float) -> None:
+        self._duration = max(0.0, seconds)
+        self._show()
+
+    def _effective_end(self) -> Optional[float]:
+        return self._end if self._end is not None else (self._duration or None)
+
+    def _show(self) -> None:
+        self.start_edit.setText(format_timestamp(self._start))
+        end = self._effective_end()
+        self.end_edit.setText(format_timestamp(end) if end is not None else "")
+        if end is not None:
+            secs = round(end - self._start)
+            self.length_lbl.setText(f"Durata {secs // 60}:{secs % 60:02d}")
+        else:
+            self.length_lbl.setText("")
+        self.reset_btn.setEnabled(is_trimmed(self._start, self._end))
+
+    def _start_finished(self) -> None:
+        value = parse_timestamp(self.start_edit.text())
+        end = self._effective_end()
+        if value is None or (end is not None and value > end - MIN_LENGTH_S):
+            self._show()            # non valido: torna com'era
+            return
+        if abs(value - self._start) > 0.0005:
+            self.edited.emit(value, self._end)
+        else:
+            self._show()
+
+    def _end_finished(self) -> None:
+        text = self.end_edit.text().strip()
+        value = None if not text else parse_timestamp(text)
+        if text and (value is None or value < self._start + MIN_LENGTH_S):
+            self._show()
+            return
+        if value is not None and self._duration > 0 and value >= self._duration - 0.0005:
+            value = None            # fino alla fine
+        if value != self._end:
+            self.edited.emit(self._start, value)
+        else:
+            self._show()
 
 
 class _LanguageRow(QWidget):
@@ -456,6 +577,10 @@ class _ExportPanel(QWidget):
         root.setContentsMargins(40, 24, 40, 24)
         root.setSpacing(26)
 
+        # ── Sezione: Taglio (vale per file, video e pubblicazione) ─────────────
+        self.trim_row = _TrimRow()
+        root.addLayout(self._section("Taglio", [self.trim_row]))
+
         # ── Sezione: Salva file ────────────────────────────────────────────────
         self.btn_srt = self._row(
             "SRT", "SubRip Subtitle — standard universale",
@@ -566,6 +691,7 @@ class _ExportPanel(QWidget):
             f"QWidget#exportContent {{ background: {c('bg')}; }}"
             "QLabel { background: transparent; border: none; }"
             f"QLabel#exportSection {{ color: {c('text')}; font-size: 12px; font-weight: 600; }}"
+            f"QLabel#exportTrimHint {{ color: {c('dim')}; font-size: 12px; }}"
             f"QFrame#exportList {{ background: transparent; border: none;"
             f" border-top: 1px solid {c('line')}; }}"
             f"QFrame#exportInfo {{ background: {c('panel')}; border: none;"

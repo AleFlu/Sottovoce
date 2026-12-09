@@ -7,7 +7,7 @@ In Step 2 diventerà la base del QAbstractTableModel per l'editor.
 
 from __future__ import annotations
 from dataclasses import dataclass, field, replace
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 # Parola con i suoi tempi: (inizio, fine, testo), secondi assoluti nel media
 WordTiming = Tuple[float, float, str]
@@ -173,6 +173,10 @@ class SubtitleProject:
     source_language: str = ""
     target_language: str = ""
     translation_model: str = ""
+    # Taglio all'esportazione (``core.export_range``): secondi da tenere; fine None = fino
+    # alla fine del video. Di partenza tutto il video
+    trim_start: float = 0.0
+    trim_end: Optional[float] = None
 
     def __post_init__(self):
         # source_path è sempre una stringa (mai None)
@@ -190,6 +194,8 @@ class SubtitleProject:
         self.source_language = ""
         self.target_language = ""
         self.translation_model = ""
+        self.trim_start = 0.0
+        self.trim_end = None
 
     def is_translated(self) -> bool:
         """True se almeno un sottotitolo porta il testo originale (progetto tradotto)."""

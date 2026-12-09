@@ -19,7 +19,7 @@ import subprocess
 import tempfile
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable, List, Optional, Sequence, Tuple
 
@@ -292,15 +292,23 @@ def video_encoders(ffmpeg: str, info: VideoInfo) -> List[List[str]]:
 
 
 def build_command(ffmpeg: str, source: str, listing: Path, output: str, info: VideoInfo,
-                  encoder_args: Sequence[str]) -> List[str]:
+                  encoder_args: Sequence[str], *, start: float = 0.0,
+                  length: Optional[float] = None) -> List[str]:
     """Il comando ffmpeg: sottotitoli sovrapposti, colori dichiarati della sorgente
-    (senza, un video HDR esce slavato), audio copiato se è già AAC, tutte le tracce."""
+    (senza, un video HDR esce slavato), audio copiato se è già AAC, tutte le tracce.
+    Con ``start``/``length`` (taglio) si legge solo quel pezzo della sorgente: la
+    ricodifica rende il taglio preciso al fotogramma."""
+    cut: List[str] = []
+    if start > 0:
+        cut += ["-ss", f"{start:g}"]
+    if length is not None:
+        cut += ["-t", f"{length:g}"]
     sub = "[1:v]format=rgba"
     white = _HDR_TRC.get(info.color_trc)
     if white is not None:
         sub += f",colorchannelmixer=rr={white}:gg={white}:bb={white}"
     cmd = [ffmpeg, "-hide_banner", "-nostdin", "-y",
-           "-i", source,
+           *cut, "-i", source,
            "-f", "concat", "-safe", "0", "-i", str(listing),
            "-filter_complex",
            f"{sub}[sub];[0:v][sub]overlay=0:0:eof_action=pass:format=auto[v]",
@@ -335,8 +343,11 @@ def burn_in(source: str, cues: Sequence[Cue], output: str, *,
             on_progress: Optional[Callable[[float], None]] = None,
             cancel_event: Optional[threading.Event] = None,
             caption: Optional[CaptionStyle] = None,
-            words: Optional[Sequence[Sequence[WordTiming]]] = None) -> None:
+            words: Optional[Sequence[Sequence[WordTiming]]] = None,
+            start: float = 0.0, end: Optional[float] = None) -> None:
     """Scrive in ``output`` (MP4) il video ``source`` con i sottotitoli ``cues`` impressi.
+    Con ``start``/``end`` (taglio, ``end`` None = fino alla fine) esce solo quel pezzo e
+    ``cues`` sono già spostati in modo che il pezzo inizi a 0 (``core.export_range``).
 
     ``cues`` = ``(inizio, fine, testo)`` in secondi; ``caption`` lo stile (predefinito se
     None) e ``words`` i tempi delle parole di ogni sottotitolo, per lo stile con la parola
@@ -349,6 +360,16 @@ def burn_in(source: str, cues: Sequence[Cue], output: str, *,
     if os.path.abspath(source) == os.path.abspath(output):
         raise BurnInError("Il video esportato non può sostituire quello originale.")
     info = probe(ffmpeg, source)
+    length: Optional[float] = None
+    if start > 0 or end is not None:
+        stop = end
+        if info.duration > 0:
+            stop = info.duration if end is None else min(end, info.duration)
+        if stop is not None:
+            length = stop - start
+            if length <= 0:
+                raise BurnInError("Il taglio non contiene nessun pezzo del video.")
+            info = replace(info, duration=length)
 
     shown = [0.0]
 
@@ -366,7 +387,8 @@ def burn_in(source: str, cues: Sequence[Cue], output: str, *,
         progress(0.02)
         encoders = video_encoders(ffmpeg, info)
         for n, encoder in enumerate(encoders):
-            cmd = build_command(ffmpeg, source, listing, output, info, encoder)
+            cmd = build_command(ffmpeg, source, listing, output, info, encoder,
+                                start=start, length=length)
             try:
                 _run_ffmpeg(cmd, info.duration, tmp_dir / f"ffmpeg_{n}.log", output,
                             progress, cancel_event)
@@ -450,8 +472,12 @@ class BurnInWorker(QThread):
 
     def __init__(self, source: str, cues: Sequence[Cue], output: str, parent=None, *,
                  caption: Optional[CaptionStyle] = None,
-                 words: Optional[Sequence[Sequence[WordTiming]]] = None):
+                 words: Optional[Sequence[Sequence[WordTiming]]] = None,
+                 start: float = 0.0, end: Optional[float] = None):
         super().__init__(parent)
+        # non "start": coprirebbe QThread.start()
+        self.trim_start = start
+        self.trim_end = end
         self.source = source
         self.cues = list(cues)
         self.output = output
@@ -466,7 +492,8 @@ class BurnInWorker(QThread):
         try:
             burn_in(self.source, self.cues, self.output,
                     on_progress=self.progress.emit, cancel_event=self._cancel,
-                    caption=self.caption, words=self.words)
+                    caption=self.caption, words=self.words,
+                    start=self.trim_start, end=self.trim_end)
         except BurnInCancelled:
             self.cancelled.emit()
         except BurnInError as e:
