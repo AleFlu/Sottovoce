@@ -123,3 +123,37 @@ def test_background_call_delivers_in_main_thread(app):
     _wait_until(lambda: where)
     assert where == [threading.main_thread()]
     _wait_until(lambda: not name_search._RUNNING)
+
+
+def test_default_fetch_uses_the_system_trust_store(monkeypatch):
+    """Nell'app compilata l'OpenSSL di Homebrew cerca i certificati in /opt/homebrew, che su
+    un Mac pulito non c'è: le richieste HTTPS devono usare i certificati del sistema."""
+    truststore = pytest.importorskip("truststore")
+    seen = {}
+
+    class _Resp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return b"{}"
+
+    def fake_urlopen(req, timeout=None, context=None):
+        seen["context"] = context
+        seen["timeout"] = timeout
+        seen["ua"] = req.get_header("User-agent")
+        return _Resp()
+    monkeypatch.setattr(name_search.urllib.request, "urlopen", fake_urlopen)
+    assert name_search.default_fetch("https://it.wikipedia.org/w/api.php") == b"{}"
+    assert isinstance(seen["context"], truststore.SSLContext)
+    assert seen["timeout"] == name_search.TIMEOUT_S
+    assert seen["ua"] == name_search.USER_AGENT
+
+
+def test_http_protocol_errors_become_name_search_error():
+    import http.client
+    with pytest.raises(NameSearchError, match="Wikipedia non risponde"):
+        search_pages("Dune", "it", _fake(lambda url: http.client.IncompleteRead(b"x")))

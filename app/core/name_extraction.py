@@ -13,6 +13,7 @@ rumore resta: l'utente sceglie i nomi con le caselle.
 
 from __future__ import annotations
 
+import datetime
 import functools
 import logging
 import os
@@ -40,6 +41,13 @@ _FILE_TAGS = frozenset({
 })
 _YEAR_RE = re.compile(r"(19|20)\d\d")
 _RESOLUTION_RE = re.compile(r"\d{3,4}p")
+_EPISODE_RE = re.compile(r"s\d{1,2}e\d{1,3}")
+# Nomi dati dalle fotocamere, dai telefoni e dalle app ("VID_20240501_1234", "DSC00042"):
+# non sono titoli, e niente di loro deve finire in una ricerca
+_CAMERA_RE = re.compile(
+    r"(vid|img|pxl|dsc|dscn|dscf|mvi|gx|gh|gopr|dji|mov|rec|trim|whatsapp|screenshot|"
+    r"screen|snapchat|signal|telegram)\d*", re.IGNORECASE)
+_MANY_DIGITS = 5            # una parola con tante cifre è una data o un contatore
 _BRACKETS_RE = re.compile(r"\[[^\]]*\]|\([^)]*\)")
 
 _HEADER_RE = re.compile(r"^(=+)\s*(.+?)\s*\1\s*$")
@@ -59,16 +67,27 @@ _CAST_MAX_CHARS = 120
 
 def title_from_filename(path: str) -> str:
     """Titolo da cercare dal nome del file: senza estensione, parentesi, anno, risoluzione
-    e tag ("Dune.Part.Two.2024.1080p.WEB-DL.ITA.mkv" → "Dune Part Two")."""
+    e tag ("Dune.Part.Two.2024.1080p.WEB-DL.ITA.mkv" → "Dune Part Two"); vuoto per i nomi
+    delle fotocamere ("VID_20240501_1234.mp4")."""
     stem = os.path.splitext(os.path.basename(path or ""))[0]
     stem = _BRACKETS_RE.sub(" ", stem).replace(".", " ").replace("_", " ")
+    tokens = stem.split()
+    if tokens and _CAMERA_RE.fullmatch(tokens[0]):
+        return ""
     words: List[str] = []
-    for word in stem.split():
+    for word in tokens:
         low = word.lower()
-        if _YEAR_RE.fullmatch(low) or _RESOLUTION_RE.fullmatch(low) or low in _FILE_TAGS:
+        if (_RESOLUTION_RE.fullmatch(low) or _EPISODE_RE.fullmatch(low) or low in _FILE_TAGS
+                or sum(ch.isdigit() for ch in low) >= _MANY_DIGITS
+                or (words and _is_release_year(low))):
             break
         words.append(word)
     return " ".join(words)
+
+
+def _is_release_year(word: str) -> bool:
+    """Un anno d'uscita (fino all'anno prossimo): "2049" di Blade Runner è titolo."""
+    return bool(_YEAR_RE.fullmatch(word)) and int(word) <= datetime.date.today().year + 1
 
 
 def story_text(extract: str) -> str:

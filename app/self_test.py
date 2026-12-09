@@ -189,7 +189,13 @@ def check_network_info() -> str:
     QApplication.instance() or QApplication([sys.argv[0]])
     if not QNetworkInformation.loadBackendByFeatures(QNetworkInformation.Feature.Reachability):
         raise RuntimeError("plugin di stato della rete mancante")
-    return f"stato della rete: {QNetworkInformation.instance().backendName()}"
+    # HTTPS con i certificati del sistema: senza, nell'app compilata ogni ricerca fallirebbe
+    from core.name_search import https_context
+    ctx = https_context()
+    if sys.version_info >= (3, 10) and not type(ctx).__module__.startswith("truststore"):
+        raise RuntimeError("truststore mancante: HTTPS senza i certificati del sistema")
+    return (f"stato della rete: {QNetworkInformation.instance().backendName()}; "
+            "certificati di sistema")
 
 
 def check_model() -> Optional[str]:

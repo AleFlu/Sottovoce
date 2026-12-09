@@ -33,10 +33,22 @@ def _online():
     return NetworkStatus(lambda: True)
 
 
-def test_dialog_searches_on_open_and_lists_unchecked_names(app):
+def test_dialog_does_not_search_on_open(app):
+    """Il titolo viene dal nome del file (può contenere nomi di persone): niente va in rete
+    finché l'utente non lo vede e preme Cerca."""
+    called = []
+    d = NameSearchDialog("Matrimonio Giulia e Marco", "it", _online(),
+                         search=lambda t, l: called.append(t) or [], names=lambda p, l: [])
+    for _ in range(5):
+        QApplication.processEvents()
+    assert called == [] and "Cerca" in d.status_lbl.text()
+
+
+def test_dialog_search_lists_unchecked_names(app):
     d = NameSearchDialog("Dune", "it", _online(),
                          search=lambda t, l: [PageHit("Dune (film 2021)", "")],
                          names=lambda p, l: ["Paul Atreides", "Arrakis"])
+    d.search_btn.click()
     _wait_until(lambda: d.names_list.count() == 2)
     assert d.page_combo.currentText() == "Dune (film 2021)"
     assert d.chosen_names() == [] and not d.add_btn.isEnabled()
@@ -54,6 +66,7 @@ def test_dialog_other_page_reloads_names(app):
                          search=lambda t, l: [PageHit("Dune (film 2021)", ""),
                                               PageHit("Dune (romanzo)", "")],
                          names=names)
+    d.search_btn.click()
     _wait_until(lambda: d.names_list.count() == 1)
     d.page_combo.setCurrentIndex(1)
     _wait_until(lambda: asked[-1] == "Dune (romanzo)" and d.names_list.count() == 1)
@@ -71,6 +84,7 @@ def test_dialog_empty_title_does_not_search(app):
 def test_dialog_no_pages_message(app):
     d = NameSearchDialog("VID 20240501", "it", _online(),
                          search=lambda t, l: [], names=lambda p, l: [])
+    d.search_btn.click()
     _wait_until(lambda: "Nessuna pagina trovata" in d.status_lbl.text())
     assert d.search_btn.isEnabled()
 
@@ -79,6 +93,7 @@ def test_dialog_error_message_and_retry(app):
     def boom(t, l):
         raise NameSearchError("Wikipedia non risponde. Controlla la connessione.")
     d = NameSearchDialog("Dune", "it", _online(), search=boom, names=lambda p, l: [])
+    d.search_btn.click()
     _wait_until(lambda: "non risponde" in d.status_lbl.text())
     assert d.search_btn.isEnabled()
 
@@ -86,6 +101,7 @@ def test_dialog_error_message_and_retry(app):
 def test_dialog_no_names_message(app):
     d = NameSearchDialog("Dune", "ja", _online(),
                          search=lambda t, l: [PageHit("デューン", "")], names=lambda p, l: [])
+    d.search_btn.click()
     _wait_until(lambda: "Nessun nome trovato" in d.status_lbl.text())
 
 
@@ -98,6 +114,7 @@ def test_dialog_closed_while_searching_ignores_late_result(app):
         return [PageHit("Dune", "")]
     d = NameSearchDialog("Dune", "it", _online(), search=slow,
                          names=lambda p, l: names_called.append(p) or ["Leto"])
+    d.search_btn.click()
     d.reject()
     d.deleteLater()
     QApplication.processEvents()
@@ -106,6 +123,39 @@ def test_dialog_closed_while_searching_ignores_late_result(app):
     for _ in range(5):
         QApplication.processEvents()
     assert names_called == []
+
+
+def test_return_after_ticking_adds_instead_of_searching_again(app):
+    from PySide6.QtTest import QTest
+    searches = []
+    d = NameSearchDialog("Dune", "it", _online(),
+                         search=lambda t, l: searches.append(t) or [PageHit("Dune", "")],
+                         names=lambda p, l: ["Paul Atreides", "Arrakis"])
+    d.show()
+    d.search_btn.click()
+    _wait_until(lambda: d.names_list.count() == 2)
+    d.names_list.item(0).setCheckState(Qt.Checked)
+    d.names_list.setFocus()
+    QTest.keyClick(d.names_list, Qt.Key_Return)
+    assert searches == ["Dune"]
+    assert d.result() == QDialog.Accepted and d.chosen_names() == ["Paul Atreides"]
+
+
+def test_return_in_title_field_searches_without_closing(app):
+    from PySide6.QtTest import QTest
+    searches = []
+    d = NameSearchDialog("Dune", "it", _online(),
+                         search=lambda t, l: searches.append(t) or [PageHit("Dune", "")],
+                         names=lambda p, l: ["Paul Atreides"])
+    d.show()
+    d.search_btn.click()
+    _wait_until(lambda: d.names_list.count() == 1)
+    d.names_list.item(0).setCheckState(Qt.Checked)
+    d.title_edit.setFocus()
+    d.title_edit.setText("Dune Messiah")
+    QTest.keyClick(d.title_edit, Qt.Key_Return)
+    _wait_until(lambda: searches == ["Dune", "Dune Messiah"])
+    assert d.isVisible() and d.result() != QDialog.Accepted
 
 
 def test_dialog_goes_offline(app):

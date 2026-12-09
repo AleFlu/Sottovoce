@@ -10,9 +10,11 @@ d'errore, pagina HTML di un portale Wi-Fi al posto del JSON, pagina mancante) di
 from __future__ import annotations
 
 import html
+import http.client
 import json
 import logging
 import re
+import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -51,10 +53,22 @@ class PageHit:
     snippet: str
 
 
+def https_context() -> ssl.SSLContext:
+    """Contesto TLS con i certificati del sistema (truststore: Portachiavi di macOS, archivio
+    di Windows). Il Python compilato con l'OpenSSL di Homebrew li cerca in /opt/homebrew, che
+    su un Mac senza Homebrew non c'è: ogni richiesta fallirebbe. Senza truststore (Python
+    3.9) resta il contesto predefinito."""
+    try:
+        import truststore
+    except ImportError:
+        return ssl.create_default_context()
+    return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+
+
 def default_fetch(url: str) -> bytes:
     """GET con timeout e User-Agent generico (niente dati dell'utente)."""
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:
+    with urllib.request.urlopen(req, timeout=TIMEOUT_S, context=https_context()) as resp:
         return resp.read()
 
 
@@ -71,7 +85,9 @@ def _api(lang: str, params: dict, fetch: Fetch) -> Any:
     url = f"https://{lang}.wikipedia.org/w/api.php?{query}"
     try:
         raw = fetch(url)
-    except (OSError, ValueError) as e:      # URLError, HTTPError, timeout, reset sono OSError
+    # URLError, HTTPError, timeout, reset sono OSError; IncompleteRead e simili (Wi-Fi che
+    # cade a metà risposta) sono HTTPException
+    except (OSError, ValueError, http.client.HTTPException) as e:
         logger.info("Wikipedia non raggiungibile: %s", e)
         raise NameSearchError(NO_ANSWER) from e
     try:
@@ -118,6 +134,11 @@ def page_names(page_title: str, lang: str, fetch: Fetch = default_fetch) -> List
 # Le chiamate in corso restano vive qui finché il thread non è finito: una finestra chiusa
 # a metà ricerca non distrugge un QThread che sta ancora girando.
 _RUNNING: Set["BackgroundCall"] = set()
+
+
+def has_running_calls() -> bool:
+    """True se una ricerca è ancora in corso (all'uscita dall'app si esce subito)."""
+    return any(call.isRunning() for call in list(_RUNNING))
 
 
 class BackgroundCall(QThread):

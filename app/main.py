@@ -238,13 +238,17 @@ def main():
 
     threading.Thread(target=_worker, daemon=True).start()
 
-    code = app.exec()
+    _exit_after_loop(app.exec())
 
-    # Un thread di trascrizione ancora attivo (es. ffmpeg bloccato) non deve essere
-    # distrutto da Qt/interprete: si esce subito, dopo aver svuotato i log.
+
+def _exit_after_loop(code: int) -> None:
+    """Fine del processo dopo il ciclo degli eventi. Un thread di trascrizione ancora attivo
+    (es. ffmpeg bloccato) o una ricerca di "Cerca nomi" in attesa di Wikipedia non devono
+    essere distrutti da Qt/interprete: si esce subito, dopo aver svuotato i log."""
+    from core.name_search import has_running_calls
     from ui.progress_widget import has_running_detached_threads
-    if has_running_detached_threads():
-        logger.warning("Uscita forzata: thread di trascrizione ancora in esecuzione")
+    if has_running_detached_threads() or has_running_calls():
+        logger.warning("Uscita forzata: thread di trascrizione o ricerca ancora in esecuzione")
         logging.shutdown()
         os._exit(code)
 

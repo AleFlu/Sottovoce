@@ -17,6 +17,17 @@ from core.name_extraction import (MAX_NAMES, extract_names, known_words, story_t
     ("Oppenheimer.2023.2160p.x265.HDR.mkv", "Oppenheimer"),
     ("intervista.mp4", "intervista"),
     ("", ""),
+    # nomi delle fotocamere e dei telefoni: nessun titolo
+    ("VID_20240501_1234.mp4", ""),
+    ("IMG_1234.MOV", ""),
+    ("PXL_20240501_123456789.mp4", ""),
+    ("DSC00042.MP4", ""),
+    ("Registrazione schermo 2024-05-01 alle 10.30.00.mov", "Registrazione schermo"),
+    # un anno che è il titolo, o un numero dentro il titolo
+    ("2001.A.Space.Odyssey.1968.mkv", "2001 A Space Odyssey"),
+    ("1917.2019.mkv", "1917"),
+    ("Blade Runner 2049 (2017).mkv", "Blade Runner 2049"),
+    ("The.Office.S03E04.720p.mkv", "The Office"),
 ])
 def test_title_from_filename(path, title):
     assert title_from_filename(path) == title

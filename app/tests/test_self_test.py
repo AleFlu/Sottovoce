@@ -110,3 +110,10 @@ def test_check_network_info_reports_backend(app):
 
 def test_check_network_info_is_required():
     assert ("rete", self_test.check_network_info, True) in self_test.CHECKS
+
+
+def test_check_network_info_reports_system_certificates(app):
+    pytest.importorskip("truststore")
+    if sys.platform.startswith("linux"):
+        pytest.skip("su Linux il backend dello stato della rete può mancare")
+    assert "certificati di sistema" in self_test.check_network_info()

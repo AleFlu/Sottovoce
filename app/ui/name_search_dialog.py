@@ -1,6 +1,7 @@
 """
 name_search_dialog.py — Finestra "Cerca nomi": titolo del film → pagine di Wikipedia →
-nomi propri da spuntare, da aggiungere al glossario.
+nomi propri da spuntare, da aggiungere al glossario. La ricerca parte solo da Cerca (o Invio
+nel campo): mai all'apertura. Invio altrove = "Aggiungi al glossario".
 
 Ogni ricerca gira in un thread (``core.name_search.start_call``). Un contatore scarta i
 risultati di una ricerca superata da una più recente, e quelli che arrivano a finestra già
@@ -62,6 +63,7 @@ class NameSearchDialog(QDialog):
         self.title_edit.returnPressed.connect(self._search)
         row.addWidget(self.title_edit, 1)
         self.search_btn = QPushButton("Cerca")
+        self.search_btn.setAutoDefault(False)     # Invio nel campo cerca; altrove aggiunge
         self.search_btn.clicked.connect(self._search)
         row.addWidget(self.search_btn)
         body.addLayout(row)
@@ -90,10 +92,12 @@ class NameSearchDialog(QDialog):
         btn_row.setSpacing(8)
         btn_row.addStretch(1)
         cancel_btn = QPushButton("Annulla")
+        cancel_btn.setAutoDefault(False)
         cancel_btn.clicked.connect(self.reject)
         btn_row.addWidget(cancel_btn)
         self.add_btn = QPushButton("Aggiungi al glossario")
         self.add_btn.setObjectName("primary")
+        self.add_btn.setDefault(True)
         self.add_btn.clicked.connect(self.accept)
         btn_row.addWidget(self.add_btn)
         root.addWidget(self._footer)
@@ -103,10 +107,15 @@ class NameSearchDialog(QDialog):
         network.changed.connect(self._on_network)
         self._update_add()
         self._sync_search_btn()
+        # Nessuna ricerca all'apertura: il titolo viene dal nome del file (può contenere nomi
+        # di persone) e va in rete solo dopo che l'utente l'ha visto e ha premuto Cerca
         if not network.online():
             self.status_lbl.setText(OFFLINE_HINT)
         elif title.strip():
-            self._search()
+            self.status_lbl.setText("Controlla il titolo e premi Cerca.")
+        else:
+            self.status_lbl.setText("Scrivi il titolo del film o della serie e premi Cerca.")
+        self.title_edit.setFocus()
 
     # ── Stato ────────────────────────────────────────────────────────────────
 
@@ -138,6 +147,15 @@ class NameSearchDialog(QDialog):
     def _stale(self, gen: int) -> bool:
         # chiusa, distrutta (anche senza passare da done) o superata da una ricerca nuova
         return self._closed or not isValid(self) or gen != self._gen
+
+    def keyPressEvent(self, event):  # noqa: N802 (override Qt)
+        # Invio nel campo del titolo cerca (returnPressed) e basta: non preme anche
+        # "Aggiungi al glossario", il pulsante predefinito della finestra
+        if (event.key() in (Qt.Key_Return, Qt.Key_Enter)
+                and self.focusWidget() is self.title_edit):
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
     def done(self, result: int) -> None:  # noqa: D401 — override Qt
         self._closed = True
