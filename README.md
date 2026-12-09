@@ -63,7 +63,8 @@ for your computer (1.5–3 GB), and the translation model if the video needs tra
 - Whisper (`large-v3` and lighter models) through faster-whisper, with the timing of every word
 - Detects the language from the speech, not from the intro music; videos that mix languages work too
 - Noise reduction and a voice filter, so Whisper invents fewer sentences
-- **Glossary** for names, brands and English terms (`iPhone`, `deploy`, `social media`…)
+- **Glossary** for names, brands and English terms (`iPhone`, `deploy`, `social media`…);
+  **Find names** suggests the film's character names from Wikipedia, and you pick which to keep
 
 **Translate into Italian** *(optional; ready on Apple Silicon)*
 - English, Spanish, French or German → Italian, with Google's **Gemma 4** running locally
@@ -96,7 +97,8 @@ for your computer (1.5–3 GB), and the translation model if the video needs tra
 
 - **RAM:** 8 GB (16 GB recommended for the best speech model and for translation)
 - **Disk:** about 2–5 GB for the app and the speech model, 5 GB more for translation
-- **Internet:** only to download the models, once
+- **Internet:** only to download the models, once. The one optional exception: *Find names*
+  sends the film title to Wikipedia, and nothing else
 
 The app reads your RAM and GPU and recommends the models that fit. On an 8 GB Mac translation
 takes 2–4 seconds per subtitle: close heavy apps during long translations.

@@ -64,7 +64,8 @@ di traduzione (circa 5 GB). Si scaricano una volta sola.
 - Whisper (`large-v3` e modelli più leggeri) con faster-whisper, con il tempo di ogni parola
 - Riconosce la lingua dal parlato, non dalla musica della sigla; funzionano anche i video in più lingue
 - Riduzione del rumore e filtro della voce, così Whisper inventa meno frasi
-- **Glossario** per nomi, marchi e termini inglesi (`iPhone`, `deploy`, `social media`…)
+- **Glossario** per nomi, marchi e termini inglesi (`iPhone`, `deploy`, `social media`…);
+  **Cerca nomi** propone i nomi dei personaggi del film da Wikipedia, tu scegli quali tenere
 
 **Traduce in italiano** *(facoltativo; pronto su Apple Silicon)*
 - Inglese, spagnolo, francese o tedesco → italiano, con **Gemma 4** di Google in locale
@@ -97,7 +98,8 @@ di traduzione (circa 5 GB). Si scaricano una volta sola.
 
 - **RAM:** 8 GB (16 GB consigliati per il modello migliore e per la traduzione)
 - **Disco:** circa 2–5 GB per l'app e il modello di riconoscimento, altri 5 GB per la traduzione
-- **Internet:** solo per scaricare i modelli, una volta
+- **Internet:** solo per scaricare i modelli, una volta. Unica eccezione facoltativa: *Cerca
+  nomi* manda a Wikipedia il titolo del film, e nient'altro
 
 L'app legge RAM e scheda grafica e consiglia i modelli adatti. Su un Mac da 8 GB la traduzione
 richiede 2–4 secondi a sottotitolo: durante le traduzioni lunghe chiudi le app pesanti.

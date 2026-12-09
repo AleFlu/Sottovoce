@@ -135,6 +135,18 @@ flowchart TD
    Misurato su clip italiane e inglesi, il glossario non aggiunge errori: in italiano le parole
    sbagliate restano le stesse, in inglese scendono dal 20,0 % al 16,9 %.
    Ogni parola esce con inizio, fine e probabilità.
+
+   **Cerca nomi**, accanto al glossario, propone i nomi di un film o di una serie. Il titolo
+   viene dal nome del file, ripulito da anno, risoluzione e tag (`Dune.Part.Two.2024.1080p` →
+   "Dune Part Two"; vuoto per i nomi delle fotocamere come `VID_20240501_1234`). Si cerca solo
+   quando premi Cerca, dopo aver visto il titolo, sulla Wikipedia della lingua del video
+   (italiano se è automatica). Dalla trama e dal cast l'app tiene le parole con la maiuscola fuori da inizio
+   frase che il dizionario della lingua non conosce, unisce quelle vicine ("Paul Atreides"),
+   scarta gli attori delle righe del cast e ordina per frequenza: nessun modello, quindi è
+   istantanea. I nomi arrivano come caselle da spuntare e si aggiungono in fondo al glossario,
+   senza toccare quello che c'è già scritto. È l'unica funzione che va in rete, e manda solo il
+   titolo, con i certificati HTTPS del sistema: senza internet il pulsante è grigio, e un
+   errore di rete diventa un messaggio nella finestra.
 5. **Parlato saltato.** Se il VAD dice "qui c'è voce" ma Whisper non ha scritto nulla, quel
    tratto viene ritrascritto da solo; le parole "stirate" su molti secondi vengono sostituite.
    Spesso quel tratto è musica, e Whisper ci inventa saluti da video in rete ("Thanks for
@@ -477,6 +489,8 @@ app/
 │   ├── subtitle_render.py        disegno dei sottotitoli (anteprima e video)
 │   ├── undo_commands.py          i comandi annullabili
 │   ├── spelling.py               ortografia e parole incerte
+│   ├── name_extraction.py        nomi propri da un testo, titolo dal nome del file
+│   ├── name_search.py            Cerca nomi: Wikipedia, in un thread
 │   ├── timing_edit.py            regole per i tempi a mano
 │   ├── word_timing.py            tempi delle parole
 │   ├── work_locks.py             coda fra copie dell'app
@@ -487,10 +501,11 @@ app/
 │   ├── home_widget.py, progress_widget.py, result_widget.py
 │   ├── editor_tab.py, workspace.py, subtitle_timeline.py, inspector_widget.py
 │   ├── waveform_widget.py, review_marks.py, find_replace_dialog.py
+│   ├── name_search_dialog.py, network_status.py   Cerca nomi e stato della rete
 │   ├── preview_area.py, transport_bar.py
 │   ├── export_tab.py, export_panel.py, export_dialogs.py
 │   └── theme.py, brand.py, icons.py, widgets.py, prefs.py
-└── tests/                circa 1500 test (pytest, interfaccia senza schermo)
+└── tests/                circa 1600 test (pytest, interfaccia senza schermo)
 packaging/                setup e build per macOS (Apple Silicon, Intel) e Windows
 install/                  comandi di installazione in una riga (macOS, Windows)
 .github/workflows/        CI (lint e test) e build con la release
