@@ -228,3 +228,45 @@ def test_home_cancelled_dialog_leaves_glossary(app, monkeypatch):
     home.glossary_edit.setText("Rossi")
     home._open_name_search()
     assert home.glossary_edit.text() == "Rossi"
+
+
+def _listed_dialog():
+    d = NameSearchDialog("Dune", "it", _online(),
+                         search=lambda t, l: [PageHit("Dune", "")],
+                         names=lambda p, l: ["Paul Atreides", "Arrakis"])
+    d.show()
+    d.search_btn.click()
+    _wait_until(lambda: d.names_list.count() == 2)
+    return d
+
+
+def test_click_anywhere_on_the_row_ticks_the_name(app):
+    from PySide6.QtTest import QTest
+    d = _listed_dialog()
+    rect = d.names_list.visualItemRect(d.names_list.item(1))
+    where = rect.center() + type(rect.center())(rect.width() // 4, 0)   # sul testo, a destra
+    QTest.mouseClick(d.names_list.viewport(), Qt.LeftButton, Qt.NoModifier, where)
+    assert d.chosen_names() == ["Arrakis"]
+    QTest.mouseClick(d.names_list.viewport(), Qt.LeftButton, Qt.NoModifier, where)
+    assert d.chosen_names() == []
+
+
+def test_space_ticks_the_current_name(app):
+    from PySide6.QtTest import QTest
+    d = _listed_dialog()
+    d.names_list.setFocus()
+    d.names_list.setCurrentRow(0)
+    QTest.keyClick(d.names_list, Qt.Key_Space)
+    assert d.chosen_names() == ["Paul Atreides"]
+    QTest.keyClick(d.names_list, Qt.Key_Space)
+    assert d.chosen_names() == []
+
+
+def test_click_on_the_box_still_ticks_once(app):
+    from PySide6.QtCore import QPoint
+    from PySide6.QtTest import QTest
+    d = _listed_dialog()
+    rect = d.names_list.visualItemRect(d.names_list.item(0))
+    box = QPoint(rect.left() + 10, rect.center().y())
+    QTest.mouseClick(d.names_list.viewport(), Qt.LeftButton, Qt.NoModifier, box)
+    assert d.chosen_names() == ["Paul Atreides"]

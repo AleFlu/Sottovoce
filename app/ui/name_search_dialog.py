@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Callable, List, Sequence
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
     QPushButton, QVBoxLayout,
@@ -77,6 +77,9 @@ class NameSearchDialog(QDialog):
         self.names_list.setAccessibleName("Nomi trovati")
         self.names_list.setMinimumHeight(220)
         self.names_list.itemChanged.connect(self._update_add)
+        # un clic su tutta la riga spunta il nome, non solo sul quadratino; Spazio pure
+        self.names_list.itemClicked.connect(self._toggle)
+        self.names_list.installEventFilter(self)
         body.addWidget(self.names_list, 1)
 
         self.status_lbl = QLabel("")
@@ -231,7 +234,9 @@ class NameSearchDialog(QDialog):
         self.names_list.blockSignals(True)
         for name in names:
             item = QListWidgetItem(name)
-            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+            # senza ItemIsUserCheckable: la spunta la cambia solo _toggle (riga o Spazio),
+            # così il clic sul quadratino non la cambia due volte
+            item.setFlags(item.flags() & ~Qt.ItemIsUserCheckable)
             item.setCheckState(Qt.Unchecked)
             self.names_list.addItem(item)
         self.names_list.blockSignals(False)
@@ -240,6 +245,16 @@ class NameSearchDialog(QDialog):
             self.status_lbl.setText(f"{len(names)} nomi trovati: spunta quelli da aggiungere.")
         else:
             self.status_lbl.setText("Nessun nome trovato in questa pagina.")
+
+    def _toggle(self, item: QListWidgetItem) -> None:
+        item.setCheckState(Qt.Unchecked if item.checkState() == Qt.Checked else Qt.Checked)
+
+    def eventFilter(self, obj, event):  # noqa: N802 (override Qt)
+        if (obj is self.names_list and event.type() == QEvent.KeyPress
+                and event.key() == Qt.Key_Space and self.names_list.currentItem() is not None):
+            self._toggle(self.names_list.currentItem())
+            return True
+        return super().eventFilter(obj, event)
 
     def _on_failed(self, gen: int, message: str) -> None:
         if self._stale(gen):
