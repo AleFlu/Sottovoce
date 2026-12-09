@@ -59,10 +59,19 @@ _ELISIONS = frozenset({
     "dell", "all", "dall", "nell", "sull", "coll", "quell", "bell",
 })
 # Riga del cast: 1–4 parole (l'attore), poi ":" o "as/come/como/comme/als", poi il personaggio
+# (con la maiuscola); la riga può continuare con la descrizione, anche lunga
 _CAST_RE = re.compile(
     r"^(?P<left>[^\W\d_][\w'’.\-]*(?: [^\W\d_][\w'’.\-]*){0,3})"
     r"(?:\s*:\s*| as | come | como | comme | als )(?P<right>.+)$")
-_CAST_MAX_CHARS = 120
+# "Luke Skywalker, interpretato da Mark Hamill": l'attore dopo queste parole si toglie
+_ACTOR_RE = re.compile(
+    r"\b(?:interpretat[oaie]|doppiat[oaie]|played|portrayed|voiced|interpretad[oa]s?|"
+    r"interprétée?s?|incarnée?s?|gespielt|dargestellt|dublad[oa]s?|vivid[oa]s?)"
+    r"\s+(?:da|by|por|par|von)\s+", re.IGNORECASE)
+# Particelle dentro i nomi degli attori ("Benicio del Toro", "Ludwig van Beethoven")
+_NAME_PARTICLES = frozenset({"de", "del", "della", "di", "da", "van", "von", "der", "den",
+                             "le", "la", "du", "dos", "das", "y"})
+_ACTOR_MAX_WORDS = 6
 
 
 def title_from_filename(path: str) -> str:
@@ -91,10 +100,11 @@ def _is_release_year(word: str) -> bool:
 
 
 def story_text(extract: str) -> str:
-    """L'introduzione e le sezioni della storia (``STORY_SECTIONS``, con le sottosezioni) di
-    un testo di Wikipedia con i titoli ``== … ==``; senza sezioni della storia, tutto."""
+    """Le sezioni della storia (``STORY_SECTIONS``, con le sottosezioni) di un testo di
+    Wikipedia con i titoli ``== … ==``; senza sezioni della storia, tutto. L'introduzione
+    resta fuori: parla di regista, attori e produzione ("un cast corale che include…")."""
     kept: List[str] = []
-    keep = True             # l'introduzione, prima del primo titolo
+    keep = False            # l'introduzione, prima del primo titolo
     found = False
     for line in extract.splitlines():
         header = _HEADER_RE.match(line.strip())
@@ -111,15 +121,38 @@ def story_text(extract: str) -> str:
 
 def _cast_character(line: str) -> Optional[str]:
     """Il personaggio di una riga del cast ("Zendaya: Chani" → "Chani"), None se non lo è."""
-    if len(line) > _CAST_MAX_CHARS:
-        return None
     m = _CAST_RE.match(line)
-    if not m or not all(w[0].isupper() for w in m.group("left").split()):
+    if (not m or not all(w[0].isupper() for w in m.group("left").split())
+            or not m.group("right").lstrip()[:1].isupper()):
         return None
     return m.group("right")
 
 
+def _drop_actors(line: str) -> str:
+    """Toglie il nome dell'attore dopo "interpretato da", "played by"…"""
+    out: List[str] = []
+    pos = 0
+    for m in _ACTOR_RE.finditer(line):
+        if m.start() < pos:
+            continue
+        out.append(line[pos:m.end()])
+        end = m.end()
+        for _ in range(_ACTOR_MAX_WORDS):
+            w = _WORD_RE.match(line, end)
+            if not w or not (w.group()[0].isupper() or w.group().lower() in _NAME_PARTICLES):
+                break
+            end = w.end()
+            while end < len(line) and line[end] == " ":
+                end += 1
+        out.append(" ")
+        pos = end
+    out.append(line[pos:])
+    return "".join(out)
+
+
 def _strip_elision(word: str) -> str:
+    if word[-2:].lower() in ("'s", "’s"):       # possessivo inglese: "Anakin's" → "Anakin"
+        word = word[:-2]
     for i, ch in enumerate(word):
         if ch in "'’":
             return word[i + 1:] if word[:i].lower() in _ELISIONS else word
@@ -135,7 +168,7 @@ def _runs(text: str) -> List[Tuple[List[str], bool]]:
     l'indicazione se il primo è a inizio frase."""
     runs: List[Tuple[List[str], bool]] = []
     for raw in text.splitlines():
-        line = raw.strip()
+        line = _drop_actors(raw.strip())
         character = _cast_character(line)
         mid_start = character is not None
         if character is not None:
@@ -182,13 +215,31 @@ def extract_names(text: str, known: Optional[Callable[[str], bool]] = None,
                                          and not known(head))
             if not keep:
                 words = words[1:]
-        if not words or (known is not None and all(known(w) for w in words)):
+        # le parole del dizionario separano i nomi: "Sith Lord Count Dooku" → "Sith",
+        # "Dooku"; "Cavalieri Jedi" → "Jedi" (i termini del film non restano attaccati)
+        for part in _split_known(words, known):
+            phrase = " ".join(part)
+            key = phrase.casefold()
+            counts[key] = counts.get(key, 0) + 1
+            shown.setdefault(key, phrase)
+            order.setdefault(key, len(order))
+    # un termine attaccato a un nome già visto da solo si stacca: "Jedi Obi-Wan Kenobi" →
+    # "Jedi" + "Obi-Wan Kenobi" (quando il dizionario non conosce "Jedi"). Solo se il nome
+    # già visto è di almeno due parole: "Paul" da solo non stacca "Paul Atreides"
+    for key in sorted((k for k in counts if k.count(" ") >= 2), key=lambda k: -len(k)):
+        if key not in counts:
             continue
-        phrase = " ".join(words)
-        key = phrase.casefold()
-        counts[key] = counts.get(key, 0) + 1
-        shown.setdefault(key, phrase)
-        order.setdefault(key, len(order))
+        words = key.split(" ")
+        for cut in range(1, len(words)):
+            head, tail = " ".join(words[:cut]), " ".join(words[cut:])
+            if (" " in tail and tail in counts) or (" " in head and head in counts):
+                n = counts.pop(key)
+                for piece, shown_piece in ((head, shown[key].split(" ", cut)[:cut]),
+                                           (tail, shown[key].split(" ", cut)[cut:])):
+                    counts[piece] = counts.get(piece, 0) + n
+                    shown.setdefault(piece, " ".join(shown_piece))
+                    order.setdefault(piece, order[key])
+                break
     # una parola sola contenuta in un nome più lungo confluisce nel più frequente di questi
     for key in [k for k in counts if " " not in k]:
         holders = [k for k in counts if " " in k and key in k.split(" ")]
@@ -197,6 +248,19 @@ def extract_names(text: str, known: Optional[Callable[[str], bool]] = None,
             counts[best] += counts.pop(key)
     ranked = sorted(counts, key=lambda k: (-counts[k], order[k]))
     return [shown[k] for k in ranked[:limit]]
+
+
+def _split_known(words: List[str], known: Optional[Callable[[str], bool]]) -> List[List[str]]:
+    """I tratti di ``words`` fatti di parole che il dizionario non conosce."""
+    if known is None:
+        return [words] if words else []
+    parts: List[List[str]] = [[]]
+    for w in words:
+        if known(w):
+            parts.append([])
+        else:
+            parts[-1].append(w)
+    return [p for p in parts if p]
 
 
 @functools.lru_cache(maxsize=None)

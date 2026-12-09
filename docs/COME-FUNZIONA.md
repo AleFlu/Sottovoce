@@ -141,9 +141,10 @@ flowchart TD
    "Dune Part Two"; vuoto per i nomi delle fotocamere come `VID_20240501_1234`). Si cerca solo
    quando premi Cerca, dopo aver visto il titolo, sulla Wikipedia della lingua del video
    (italiano se è automatica). Dalla trama e dal cast l'app tiene le parole con la maiuscola fuori da inizio
-   frase che il dizionario della lingua non conosce, unisce quelle vicine ("Paul Atreides"),
-   scarta gli attori delle righe del cast e ordina per frequenza: nessun modello, quindi è
-   istantanea. I nomi arrivano come caselle da spuntare e si aggiungono in fondo al glossario,
+   frase che il dizionario della lingua non conosce, unisce quelle vicine ("Paul Atreides")
+   ma stacca i termini del mondo del film dai titoli e dai nomi ("Sith Lord Count Dooku" →
+   "Sith", "Dooku"), lascia fuori l'introduzione (regista e attori) e gli attori del cast
+   ("interpretato da", "as") e ordina per frequenza: nessun modello, quindi è istantanea. I nomi arrivano come caselle da spuntare e si aggiungono in fondo al glossario,
    senza toccare quello che c'è già scritto. È l'unica funzione che va in rete, e manda solo il
    titolo, con i certificati HTTPS del sistema: senza internet il pulsante è grigio, e un
    errore di rete diventa un messaggio nella finestra.

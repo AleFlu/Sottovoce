@@ -87,3 +87,68 @@ def test_known_words_missing_dictionary_is_none():
     assert known_words("ja") is None
     en = known_words("en")
     assert en is not None and en("emperor") and not en("atreides")
+
+
+# ── Termini del mondo del film, non solo nomi di persona (Sith, Jedi, Arrakis) ──
+
+EN_KNOWN = {"lord", "master", "count", "the", "a", "jedi"}
+
+
+def _en(word):
+    return word.lower() in EN_KNOWN
+
+
+def test_terms_are_split_from_titles_and_names():
+    text = ("The Sith Lord Count Dooku fights. Then Jedi Master Obi-Wan Kenobi arrives. "
+            "Later the Sith attack and Kenobi runs.")
+    names = extract_names(text, known=lambda w: w.lower() in {"lord", "master", "count",
+                                                              "the", "then", "later"})
+    assert "Sith" in names and "Jedi" in names
+    assert "Obi-Wan Kenobi" in names and "Dooku" in names
+    assert not any(n.startswith(("Sith ", "Jedi ")) for n in names)
+
+
+def test_italian_title_word_does_not_hide_the_term():
+    text = "Arrivano i Cavalieri Jedi. Luke parla con i Cavalieri Jedi e poi con Yoda."
+    names = extract_names(text, known=lambda w: w.lower() in {"cavalieri", "arrivano"})
+    assert names[0] == "Jedi" and "Cavalieri Jedi" not in names
+
+
+def test_italian_cast_line_with_interpretato_da_drops_the_actor():
+    text = ("== Personaggi ==\n"
+            "Luke Skywalker, interpretato da Mark Hamill: Un giovane adulto cresciuto dagli "
+            "zii su Tatooine, che sogna qualcosa di più della sua vita attuale.\n"
+            "Governatore Tarkin, interpretato da Peter Cushing: Il comandante della Morte Nera.\n")
+    names = extract_names(story_text(text), known=lambda w: w.lower() in {"governatore", "un", "il"})
+    assert "Luke Skywalker" in names and "Tatooine" in names and "Tarkin" in names
+    assert not any("Hamill" in n or "Cushing" in n for n in names)
+
+
+def test_long_english_cast_line_drops_the_actor():
+    text = ("== Cast ==\n"
+            "Ewan McGregor as Obi-Wan Kenobi, a Jedi Master, general of the Galactic Republic "
+            "and Anakin's best friend and mentor, who leads the clone army in the Outer Rim "
+            "sieges.\n")
+    names = extract_names(story_text(text), known=_en)
+    assert "Obi-Wan Kenobi" in names
+    assert not any("McGregor" in n for n in names)
+
+
+def test_english_possessive_is_the_name():
+    names = extract_names("He saved Anakin's life, and later Anakin fell.", known=_en)
+    assert names == ["Anakin"]
+
+
+def test_story_text_skips_the_introduction_when_there_is_a_plot():
+    text = ("Il film ha un cast corale che include Timothée Chalamet e Zendaya.\n"
+            "== Trama ==\nPaul arriva su Arrakis.\n")
+    t = story_text(text)
+    assert "Arrakis" in t and "Chalamet" not in t
+
+
+def test_term_before_a_known_name_is_split_off():
+    text = ("Il maestro Jedi Obi-Wan Kenobi arriva. Poi Obi-Wan Kenobi parla con Yoda e i "
+            "Jedi. Obi-Wan Kenobi scappa.")
+    names = extract_names(text, known=lambda w: w.lower() in {"il", "maestro", "poi", "arriva"})
+    assert "Jedi" in names and "Obi-Wan Kenobi" in names
+    assert "Jedi Obi-Wan Kenobi" not in names
