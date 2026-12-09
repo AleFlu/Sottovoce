@@ -93,6 +93,10 @@ class NameSearchDialog(QDialog):
         btn_row = QHBoxLayout(self._footer)
         btn_row.setContentsMargins(14, 10, 14, 10)
         btn_row.setSpacing(8)
+        self.select_all_btn = QPushButton("Seleziona tutti")
+        self.select_all_btn.setAutoDefault(False)
+        self.select_all_btn.clicked.connect(self._toggle_all)
+        btn_row.addWidget(self.select_all_btn)
         btn_row.addStretch(1)
         cancel_btn = QPushButton("Annulla")
         cancel_btn.setAutoDefault(False)
@@ -138,7 +142,22 @@ class NameSearchDialog(QDialog):
         self.search_btn.setEnabled(self._network.online() and not self._busy)
 
     def _update_add(self, *_):
-        self.add_btn.setEnabled(bool(self.chosen_names()))
+        chosen = len(self.chosen_names())
+        total = self.names_list.count()
+        self.add_btn.setEnabled(chosen > 0)
+        self.select_all_btn.setEnabled(total > 0)
+        self.select_all_btn.setText("Deseleziona tutti" if total and chosen == total
+                                    else "Seleziona tutti")
+
+    def _toggle_all(self) -> None:
+        """Spunta tutti i nomi; se sono già tutti spuntati, li toglie tutti."""
+        total = self.names_list.count()
+        state = Qt.Unchecked if total and len(self.chosen_names()) == total else Qt.Checked
+        self.names_list.blockSignals(True)
+        for i in range(total):
+            self.names_list.item(i).setCheckState(state)
+        self.names_list.blockSignals(False)
+        self._update_add()
 
     def _on_network(self, online: bool) -> None:
         if self._closed:

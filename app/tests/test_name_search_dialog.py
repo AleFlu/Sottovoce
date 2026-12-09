@@ -270,3 +270,20 @@ def test_click_on_the_box_still_ticks_once(app):
     box = QPoint(rect.left() + 10, rect.center().y())
     QTest.mouseClick(d.names_list.viewport(), Qt.LeftButton, Qt.NoModifier, box)
     assert d.chosen_names() == ["Paul Atreides"]
+
+
+def test_select_all_button(app):
+    d = NameSearchDialog("Dune", "it", _online(),
+                         search=lambda t, l: [PageHit("Dune", "")],
+                         names=lambda p, l: ["Paul Atreides", "Arrakis"])
+    assert not d.select_all_btn.isEnabled()          # niente nomi ancora
+    d.search_btn.click()
+    _wait_until(lambda: d.names_list.count() == 2)
+    assert d.select_all_btn.isEnabled() and d.select_all_btn.text() == "Seleziona tutti"
+    d.select_all_btn.click()
+    assert d.chosen_names() == ["Paul Atreides", "Arrakis"]
+    assert d.select_all_btn.text() == "Deseleziona tutti" and d.add_btn.isEnabled()
+    d.select_all_btn.click()
+    assert d.chosen_names() == [] and d.select_all_btn.text() == "Seleziona tutti"
+    d.names_list.item(0).setCheckState(Qt.Checked)        # uno solo: si può ancora selezionare tutto
+    assert d.select_all_btn.text() == "Seleziona tutti"
