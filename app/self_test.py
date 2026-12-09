@@ -167,13 +167,29 @@ def check_export_and_preprocess() -> str:
 
 
 def check_spelling() -> str:
+    from core.name_extraction import known_words
     from core.spelling import Speller
     sp = Speller(user_words=[])
     if not sp.available:
         raise RuntimeError("dizionario italiano non caricato")
     if not sp.is_known("cittadino") or sp.is_known("cittadinno"):
         raise RuntimeError("il dizionario italiano non riconosce le parole")
-    return "dizionario italiano"
+    # "Cerca nomi": dizionari delle altre lingue del glossario (qui l'inglese)
+    english = known_words("en")
+    if english is None or not english("emperor") or english("atreides"):
+        raise RuntimeError("dizionario inglese mancante o non valido")
+    return "dizionari italiano e inglese"
+
+
+def check_network_info() -> str:
+    """Plugin di stato della rete (pulsante "Cerca nomi" grigio senza internet)."""
+    from PySide6.QtNetwork import QNetworkInformation
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([sys.argv[0]])
+    if not QNetworkInformation.loadBackendByFeatures(QNetworkInformation.Feature.Reachability):
+        raise RuntimeError("plugin di stato della rete mancante")
+    return f"stato della rete: {QNetworkInformation.instance().backendName()}"
 
 
 def check_model() -> Optional[str]:
@@ -197,6 +213,7 @@ CHECKS: List[Tuple[str, Callable[[], Optional[str]], bool]] = [
     ("Qt", check_qt, True),
     ("esportazione", check_export_and_preprocess, True),
     ("ortografia", check_spelling, True),
+    ("rete", check_network_info, True),
     ("modello", check_model, False),
 ]
 

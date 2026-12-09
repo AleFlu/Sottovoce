@@ -37,17 +37,24 @@ build_dir = repo_root / "build"
 
 
 
-def italian_dictionary() -> Path:
-    """Dizionario italiano del controllo ortografico (``pyspellchecker``): solo quello,
-    non le altre 11 lingue (~7 MB)."""
+# Lingue del glossario (``transcription_config.glossary_sentence``): i loro dizionari
+# servono a "Cerca nomi" per scartare le parole comuni (~3,7 MB in tutto)
+SPELLING_LANGUAGES = ("it", "en", "es", "fr", "de", "pt")
+
+
+def spelling_dictionaries() -> list[Path]:
+    """Dizionari di ``pyspellchecker`` delle lingue del glossario: solo quelli, non le altre
+    lingue del pacchetto."""
     import importlib.util
     spec = importlib.util.find_spec("spellchecker")
     if spec is None or not spec.origin:
         raise SystemExit("❌  pyspellchecker non installato: pip install -r app/requirements.txt")
-    path = Path(spec.origin).parent / "resources" / "it.json.gz"
-    if not path.is_file():
-        raise SystemExit(f"❌  Dizionario italiano mancante: {path}")
-    return path
+    resources = Path(spec.origin).parent / "resources"
+    paths = [resources / f"{lang}.json.gz" for lang in SPELLING_LANGUAGES]
+    for path in paths:
+        if not path.is_file():
+            raise SystemExit(f"❌  Dizionario mancante: {path}")
+    return paths
 
 def speaker_models() -> Path:
     """Modelli per riconoscere chi parla; scaricati se mancano (tools/scarica_modelli_voci.py)."""
@@ -130,9 +137,12 @@ def build(onefile: bool = False, clean: bool = False):
         "--runtime-hook", str(app_dir / "pyi_rth_threads.py"),
         # Assets
         "--add-data", f"{assets_dir}{os.pathsep}assets",
-        # Controllo ortografico: modulo e solo il dizionario italiano
+        # Controllo ortografico e "Cerca nomi": modulo e dizionari delle lingue del glossario
         "--hidden-import", "spellchecker",
-        "--add-data", f"{italian_dictionary()}{os.pathsep}spellchecker/resources",
+        *[arg for d in spelling_dictionaries()
+          for arg in ("--add-data", f"{d}{os.pathsep}spellchecker/resources")],
+        # Stato della rete per "Cerca nomi" (l'hook aggiunge il plugin networkinformation)
+        "--hidden-import", "PySide6.QtNetwork",
     ]
 
     # Traduzione (facoltativa): llama-cpp-python con le sue librerie llama/ggml (Metal su

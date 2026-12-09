@@ -9,6 +9,8 @@ import os
 import sys
 from pathlib import Path
 
+import pytest
+
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 APP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP))
@@ -94,3 +96,17 @@ def test_check_download_process_runs_a_real_child_process():
     assert "processo" in self_test.check_download_process()
     assert any(fn is self_test.check_download_process and required
                for _, fn, required in self_test.CHECKS)
+
+
+def test_check_spelling_knows_english():
+    assert "inglese" in self_test.check_spelling()
+
+
+@pytest.mark.skipif(sys.platform.startswith("linux"),
+                    reason="su Linux il backend dello stato della rete può mancare")
+def test_check_network_info_reports_backend(app):
+    assert "rete" in self_test.check_network_info()
+
+
+def test_check_network_info_is_required():
+    assert ("rete", self_test.check_network_info, True) in self_test.CHECKS
