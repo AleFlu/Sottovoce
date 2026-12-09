@@ -1255,3 +1255,27 @@ def test_saved_config_from_before_translation_keeps_its_result(saved_lang,
     config, _ = read_config(s)
     assert config.language == saved_lang
     assert config.target_language == expected_target
+
+
+# ── Nomi aggiunti al glossario ("Cerca nomi") ────────────────────────────────
+
+def test_merge_glossary_appends_without_duplicates():
+    from core.transcription_config import merge_glossary
+    assert merge_glossary("Rossi, usul", ["Usul", "Arrakis"]) == "Rossi, usul, Arrakis"
+
+
+def test_merge_glossary_no_names_leaves_text_untouched():
+    from core.transcription_config import merge_glossary
+    assert merge_glossary("  Rossi ,  Bianchi", []) == "  Rossi ,  Bianchi"
+
+
+def test_merge_glossary_stops_at_max_terms():
+    from core.transcription_config import MAX_GLOSSARY_TERMS, merge_glossary, parse_glossary
+    text = ", ".join(f"t{i}" for i in range(MAX_GLOSSARY_TERMS - 1))
+    out = parse_glossary(merge_glossary(text, ["A", "B"]))
+    assert len(out) == MAX_GLOSSARY_TERMS and out[-1] == "A" and out[0] == "t0"
+
+
+def test_merge_glossary_skips_invalid_terms():
+    from core.transcription_config import merge_glossary
+    assert merge_glossary("", ["a,b", "x" * 101, "Leto"]) == "Leto"

@@ -46,7 +46,7 @@ import math
 import os
 import re
 from dataclasses import dataclass, field, fields, replace
-from typing import Any, Dict, Iterable, Mapping, Optional, Tuple
+from typing import Any, Dict, Iterable, Mapping, Optional, Sequence, Tuple
 
 from core.constants import (
     MAX_CHARS_PER_LINE, MAX_CPS, MAX_SUBTITLE_DURATION, MIN_GAP_BETWEEN_SUBS,
@@ -205,6 +205,26 @@ def parse_glossary(text: str) -> Tuple[str, ...]:
         if term and term not in terms:
             terms.append(term)
     return tuple(terms)
+
+
+def merge_glossary(text: str, names: Sequence[str]) -> str:
+    """Il glossario ``text`` con in fondo i ``names`` che non ci sono già (senza badare alle
+    maiuscole), validi e finché c'è posto (``MAX_GLOSSARY_TERMS``). Senza nomi, ``text``
+    resta com'è."""
+    if not names:
+        return text
+    terms = list(parse_glossary(text))
+    seen = {t.casefold() for t in terms}
+    for raw in names:
+        name = " ".join(str(raw).split())
+        if len(terms) >= MAX_GLOSSARY_TERMS:
+            break
+        if (not name or "," in name or len(name) > MAX_GLOSSARY_TERM_CHARS
+                or name.casefold() in seen):
+            continue
+        terms.append(name)
+        seen.add(name.casefold())
+    return ", ".join(terms)
 
 
 def _check_glossary(path: str, value: Any) -> Tuple[str, ...]:
