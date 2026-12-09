@@ -53,7 +53,7 @@ from core.spelling import SPELLER
 from ui.inspector_widget import InspectorWidget
 from ui.review_marks import hint_word, marks_for, paint_wavy, uncertain_fill, visible_spans
 from ui.find_replace_dialog import FindReplaceDialog
-from ui.transport_bar import RATE_STEPS
+from ui.transport_bar import step_rate
 from ui.widgets import focus_owns_key, forward_key, protect_extension_buttons
 from ui import icons, theme
 import platform_support
@@ -1498,21 +1498,12 @@ class SubtitleTimeline(QWidget):
         if self.player is not None:
             self.player.toggle_play_pause()
 
-    @staticmethod
-    def _step_rate(rate: float, direction: int) -> float:
-        """Velocità successiva (+1) o precedente (−1) nella scala RATE_STEPS."""
-        if direction > 0:
-            higher = [r for r in RATE_STEPS if r > rate + 1e-6]
-            return higher[0] if higher else RATE_STEPS[-1]
-        lower = [r for r in RATE_STEPS if r < rate - 1e-6]
-        return lower[-1] if lower else RATE_STEPS[0]
-
     def _shortcut_rewind(self):
         """J: da fermo indietro di 2 s; in riproduzione rallenta di un passo."""
         if self.player is None:
             return
         if self.player.is_playing():
-            self.player.set_rate(self._step_rate(self.player.rate(), -1))
+            self.player.set_rate(step_rate(self.player.rate(), -1))
         else:
             self.player.seek_relative(-2000)
 
@@ -1521,7 +1512,7 @@ class SubtitleTimeline(QWidget):
         if self.player is None:
             return
         if self.player.is_playing():
-            self.player.set_rate(self._step_rate(self.player.rate(), +1))
+            self.player.set_rate(step_rate(self.player.rate(), +1))
         else:
             self.player.play()
 

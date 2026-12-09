@@ -77,16 +77,17 @@ class SubtitleStyle:
 def style_for(width: int, height: int,
               caption: Optional[CaptionStyle] = None) -> SubtitleStyle:
     """Misure in proporzione al fotogramma. Nei video verticali (reel) i sottotitoli stanno
-    più in alto, sopra i pulsanti e le didascalie dei social."""
+    più in alto, sopra i pulsanti e le didascalie dei social. Niente minimo in pixel: in
+    un video a bassa risoluzione (144p) un corpo fisso raddoppierebbe la scritta."""
     caption = caption or CAPTION_STYLES[DEFAULT_STYLE]
     short = min(width, height)
-    font_px = max(14, round(short * caption.font_scale))
+    font_px = max(1, round(short * caption.font_scale))
     vertical = height > width
     bottom = round(height * (0.20 if vertical else 0.07))
     return SubtitleStyle(font_px=font_px, bottom_margin=bottom,
                          max_text_w=round(width * (0.84 if vertical else 0.80)),
-                         pad_h=max(6, round(font_px * 0.4)),
-                         pad_v=max(3, round(font_px * 0.18)))
+                         pad_h=max(1, round(font_px * 0.4)),
+                         pad_v=max(1, round(font_px * 0.18)))
 
 
 # ── Testo ─────────────────────────────────────────────────────────────────────

@@ -176,3 +176,13 @@ def test_preview_highlights_the_word_being_said(app):
     for ms in (1100, 1600, 2900):
         area._update_subtitle_overlay(ms)
     assert [a for _t, a in shown[-3:]] == [0, 1, 2]
+
+
+def test_low_resolution_video_keeps_the_same_proportions():
+    # un video a 144p non deve avere sottotitoli in proporzione il doppio di uno in HD
+    for key in r.CAPTION_STYLES:
+        caption = r.CAPTION_STYLES[key]
+        hd = r.style_for(1920, 1080, caption)
+        low = r.style_for(256, 144, caption)
+        assert abs(low.font_px / 144 - hd.font_px / 1080) < 0.01
+        assert abs(low.pad_h / 144 - hd.pad_h / 1080) < 0.01

@@ -1116,3 +1116,22 @@ def test_home_combo_uses_chevron_image(app):
     from ui import home_widget
     ss = home_widget._combo_ss()
     assert "image: url(" in ss and "border-top: 5px" not in ss
+
+
+def test_rate_buttons_step_the_speed(app):
+    from ui.transport_bar import TransportBar
+    bar = TransportBar()
+    player = _StubPlayer()
+    bar.bind_player(player)
+    bar._on_source_ready()
+    assert bar.btn_faster.isEnabled() and bar.btn_slower.isEnabled()
+    bar.btn_faster.click()
+    assert bar.rate_combo.currentData() == 1.25
+    bar.btn_faster.click()
+    assert bar.rate_combo.currentData() == 1.5
+    bar.btn_slower.click()
+    bar.btn_slower.click()
+    bar.btn_slower.click()
+    assert bar.rate_combo.currentData() == 0.75
+    assert bar.btn_faster in bar.focus_chain() and bar.btn_slower in bar.focus_chain()
+    bar.deleteLater()

@@ -6,7 +6,7 @@ Contiene:
   - Timecode corrente / totale
   - Slider di posizione (click = salto alla posizione cliccata, trascinamento, tastiera)
   - Slider volume
-  - Selettore velocità (scala RATE_STEPS, sincronizzata anche con J/K/L)
+  - Selettore velocità con pulsanti − / + (scala RATE_STEPS, sincronizzata anche con J/K/L)
   - Toggle "loop sul sottotitolo selezionato" (gestito da SubtitleTimeline.set_loop)
 
 Si interfaccia con AudioPlayer tramite metodi diretti e ricevendo i suoi segnali.
@@ -33,6 +33,15 @@ _JKL_IDLE = "J K L"
 
 # Scala delle velocità: la combo e i tasti J/L (in riproduzione) la percorrono a passi
 RATE_STEPS = (0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0)
+
+
+def step_rate(rate: float, direction: int) -> float:
+    """Velocità successiva (+1) o precedente (−1) nella scala RATE_STEPS."""
+    if direction > 0:
+        higher = [r for r in RATE_STEPS if r > rate + 1e-6]
+        return higher[0] if higher else RATE_STEPS[-1]
+    lower = [r for r in RATE_STEPS if r < rate - 1e-6]
+    return lower[-1] if lower else RATE_STEPS[0]
 
 
 def _rate_label(rate: float) -> str:
@@ -224,7 +233,12 @@ class TransportBar(QWidget):
         self.rate_combo.setAccessibleName("Velocità di riproduzione")
         self.rate_combo.setSizeAdjustPolicy(QComboBox.AdjustToContents)
         self.rate_combo.currentIndexChanged.connect(self._on_rate_changed)
+        # pulsanti − / + ai lati della combo: un passo della scala per clic
+        self.btn_slower = self._rate_button("transportSlower", "minus", "Più lento", -1)
+        self.btn_faster = self._rate_button("transportFaster", "plus", "Più veloce", +1)
+        layout.addWidget(self.btn_slower)
         layout.addWidget(self.rate_combo)
+        layout.addWidget(self.btn_faster)
 
         # --- Toggle loop ---
         self.btn_loop = QToolButton()
@@ -280,10 +294,27 @@ class TransportBar(QWidget):
         # Stato iniziale disabilitato (nessun file caricato)
         self._set_enabled(False)
 
+    def _rate_button(self, name: str, icon: str, label: str, direction: int) -> QToolButton:
+        btn = QToolButton()
+        btn.setObjectName(name)
+        icons.bind_icon(btn, icon, "dim")   # il legame è figlio del pulsante
+        btn.setToolTip(f"{label} (in riproduzione anche {'L' if direction > 0 else 'J'})")
+        btn.setAccessibleName(label)
+        btn.setFixedSize(26, 28)
+        btn.clicked.connect(lambda: self._step_rate(direction))
+        return btn
+
+    def _step_rate(self, direction: int) -> None:
+        """Sposta la velocità di un passo: la combo segue (e imposta il player)."""
+        current = self.rate_combo.currentData() or 1.0
+        idx = self.rate_combo.findData(step_rate(float(current), direction))
+        if idx >= 0:
+            self.rate_combo.setCurrentIndex(idx)
+
     def focus_chain(self) -> list:
         """Controlli nell'ordine di Tab (sinistra → destra)."""
         return [self.btn_play, self.btn_stop, self.seek_slider, self.volume_slider,
-                self.rate_combo, self.btn_loop, self.btn_fullscreen, self.btn_tall]
+                self.btn_slower, self.rate_combo, self.btn_faster, self.btn_loop, self.btn_fullscreen, self.btn_tall]
 
     # ----------------------------------------------------------------
     # Tema
@@ -345,6 +376,12 @@ class TransportBar(QWidget):
             + f"QToolButton#transportTall:checked {{ background: {c('raise')};"
             f" border: 1px solid {c('acc')}; }}"
             + theme.focus_rule("QToolButton#transportTall", 4)
+            + "".join(
+                f"QToolButton#{n} {{ background: transparent;"
+                " border: 1px solid transparent; border-radius: 4px; padding: 0; }"
+                f"QToolButton#{n}:hover {{ background: {c('raise')}; }}"
+                + theme.focus_rule(f"QToolButton#{n}", 4)
+                for n in ("transportSlower", "transportFaster"))
             # velocità: mono, bordo di 1 px
             + f"QComboBox#rateCombo {{ background: transparent; color: {c('text')};"
             f" border: 1px solid {c('line')}; border-radius: 4px; padding: 0 4px 0 9px;"
@@ -489,7 +526,8 @@ class TransportBar(QWidget):
         self.btn_fullscreen.setEnabled(available)
 
     def _set_enabled(self, enabled: bool):
-        for w in (self.btn_play, self.btn_stop, self.seek_slider, self.btn_loop):
+        for w in (self.btn_play, self.btn_stop, self.seek_slider, self.btn_loop,
+                  self.btn_slower, self.btn_faster):
             w.setEnabled(enabled)
 
     def set_tall_checked(self, on: bool) -> None:

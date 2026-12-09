@@ -46,6 +46,7 @@ ICON_PATHS: dict[str, str] = {
     "chevron_down": "M6 9l6 6 6-6",
     "close": "M6 6l12 12M18 6L6 18",
     "plus": "M12 5v14M5 12h14",
+    "minus": "M5 12h14",
     "moon": "M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10z",
     "sun": ("M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M4 12H2M22 12h-2"
             "M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19"),
