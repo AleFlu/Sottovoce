@@ -234,13 +234,26 @@ class _ColumnBalancer(QObject):
     (vedi SubtitleTimeline.balance_text_columns). Solo la larghezza: la barra orizzontale
     che compare (Windows) toglie altezza e non deve rimettere le colonne a metà."""
 
-    def __init__(self, timeline: "SubtitleTimeline"):
+    def __init__(self, timeline: "SubtitleTimeline", table_viewport: QWidget,
+                 header_viewport: QWidget):
         super().__init__(timeline)
         self._timeline = timeline
+        self._table_viewport = table_viewport
+        self._header_viewport = header_viewport
         self._width = -1
+        self.header_pressed = False   # trascinamento di un bordo: lo fa chi usa l'app
+        table_viewport.installEventFilter(self)
+        header_viewport.installEventFilter(self)
 
     def eventFilter(self, obj, event):  # noqa: N802 (override Qt)
-        if event.type() in (QEvent.Resize, QEvent.Show) and obj.width() != self._width:
+        kind = event.type()
+        if obj is self._header_viewport:
+            if kind == QEvent.MouseButtonPress:
+                self.header_pressed = True
+            elif kind == QEvent.MouseButtonRelease:
+                self.header_pressed = False
+        elif (obj is self._table_viewport and kind in (QEvent.Resize, QEvent.Show)
+              and obj.width() != self._width):
             self._width = obj.width()
             self._timeline.balance_text_columns()
         return False
@@ -565,9 +578,8 @@ class SubtitleTimeline(QWidget):
 
         # Testo e Originale a metà finché chi usa l'app non allarga a mano il Testo
         self._text_dragged = False
+        self._column_balancer = _ColumnBalancer(self, self.view.viewport(), h.viewport())
         h.sectionResized.connect(self._on_section_resized)
-        self._column_balancer = _ColumnBalancer(self)
-        self.view.viewport().installEventFilter(self._column_balancer)
 
         self._header_timer = QTimer(self)
         self._header_timer.setSingleShot(True)
@@ -576,7 +588,7 @@ class SubtitleTimeline(QWidget):
         h.sectionResized.connect(self._schedule_header_save)
 
     def _on_section_resized(self, col: int, _old: int, _new: int) -> None:
-        if col == COL_TEXT and QApplication.mouseButtons() & Qt.LeftButton:
+        if col == COL_TEXT and self._column_balancer.header_pressed:
             self._text_dragged = True
 
     def balance_text_columns(self) -> None:

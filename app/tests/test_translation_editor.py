@@ -316,3 +316,41 @@ def test_text_and_original_share_the_space(timeline):
     view = _wide_table(timeline)
     h = view.horizontalHeader()
     assert abs(h.sectionSize(COL_TEXT) - h.sectionSize(COL_SOURCE)) <= 2
+
+
+def test_mouse_held_elsewhere_does_not_count_as_widening(timeline):
+    """Un tasto premuto fuori dall'intestazione (o rimasto premuto) non ferma la divisione."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QPushButton
+
+    from ui.subtitle_timeline import COL_TEXT
+    other = QPushButton()
+    other.show()
+    QTest.mousePress(other, Qt.LeftButton)
+    try:
+        view = _wide_table(timeline)
+        h = view.horizontalHeader()
+        assert abs(h.sectionSize(COL_TEXT) - h.sectionSize(COL_SOURCE)) <= 2
+    finally:
+        QTest.mouseRelease(other, Qt.LeftButton)
+        other.deleteLater()
+
+
+def test_dragging_the_text_border_keeps_the_width(timeline):
+    """Allargato a mano dall'intestazione, il Testo resta largo anche se la finestra cambia."""
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+
+    from ui.subtitle_timeline import COL_TEXT
+    view = _wide_table(timeline)
+    h = view.horizontalHeader()
+    edge = h.sectionViewportPosition(COL_TEXT) + h.sectionSize(COL_TEXT) - 1
+    y = h.height() // 2
+    QTest.mousePress(h.viewport(), Qt.LeftButton, Qt.NoModifier, QPoint(edge, y))
+    QTest.mouseMove(h.viewport(), QPoint(edge + 300, y))
+    QTest.mouseRelease(h.viewport(), Qt.LeftButton, Qt.NoModifier, QPoint(edge + 300, y))
+    wide = h.sectionSize(COL_TEXT)
+    timeline.resize(1100, 420)
+    QTest.qWait(50)
+    assert h.sectionSize(COL_TEXT) == wide
