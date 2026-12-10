@@ -76,9 +76,19 @@ def _frame_after_seek(p, frames, ms: int) -> bool:
     return _wait_until(lambda: any(frames), 3000)
 
 
+def test_just_opened_video_shows_the_first_frame(app, clip):
+    """Aprendo un video o un .v2srt il monitor restava nero finché non si premeva Play o
+    si spostava il playhead (Mac e Windows): il primo fotogramma arriva da solo."""
+    p, _sink, frames = _player(clip)
+    assert any(frames)
+    assert not p.is_playing()
+    assert p.position() == 0
+    p.unload()
+
+
 def test_seek_on_a_just_opened_video_shows_the_frame(app, clip):
     p, _sink, frames = _player(clip)
-    assert p._player.playbackState() == QMediaPlayer.StoppedState
+    assert not p.is_playing()
     assert _frame_after_seek(p, frames, 2000)
     assert p.position() == 2000
     assert not p.is_playing()

@@ -229,6 +229,8 @@ class AudioPlayer(QObject):
             if self._pending_seek is not None:
                 pending, self._pending_seek = self._pending_seek, None
                 self._set_position(pending)
+            else:
+                self._show_still_frame()
             self.source_ready.emit()
             self.duration_changed.emit(self._player.duration())
         elif status == QMediaPlayer.EndOfMedia:
@@ -250,6 +252,12 @@ class AudioPlayer(QObject):
         Solo con un video: su un audio non c'è nulla da mostrare, e sul backend Linux della
         CI la pausa di un WAV a volte bloccava i test."""
         self._player.setPosition(ms)
+        self._show_still_frame()
+
+    def _show_still_frame(self) -> None:
+        """Col player fermo e un video, pausa: è il modo di far decodificare il fotogramma
+        senza far partire la riproduzione. Serve anche appena caricato il video, altrimenti
+        il monitor resta nero finché non si preme Play (Mac e Windows)."""
         if (self._player.playbackState() == QMediaPlayer.StoppedState
                 and self._player.hasVideo()):
             self._player.pause()
