@@ -183,3 +183,18 @@ def test_startup_splash_advances_with_steps(app):
                            theme.get_theme()) == pytest.approx(expected, abs=1.5)
     finally:
         splash.close()
+
+
+def test_splash_shows_only_the_name_beside_the_icon(app):
+    """Niente descrizione sotto il nome (su Windows non ci stava): il nome è da solo,
+    centrato in altezza sull'icona."""
+    img = _image(brand.splash_pixmap(0.0, "", dpr=1.0, theme_name="dark"))
+    bg = _rgb(theme.qcolor("bg", "dark"))
+    icon_top, icon_size = brand.BANNER_H + 30, 56
+    text_x = 32 + icon_size + 18
+    rows = [y for y in range(brand.BANNER_H + 2, brand.SPLASH_H - 45)
+            if any(_rgb(img.pixelColor(x, y)) != bg
+                   for x in range(text_x, brand.SPLASH_W - 32))]
+    assert rows, "nome non trovato"
+    assert (rows[0] + rows[-1]) / 2 == pytest.approx(icon_top + icon_size / 2, abs=3)
+    assert rows[-1] - rows[0] < 30                           # una riga sola

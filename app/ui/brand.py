@@ -144,9 +144,6 @@ _BAR_W = 2.0
 _BAR_STEP = 4.0
 _TIMELINE_S = 30.0  # durata finta della fascia, per il timecode della testina
 
-TAGLINE = "Sottotitoli italiani per i tuoi video, fatti sul computer"
-
-
 def _speech_envelope(count: int) -> list[float]:
     """Altezze (0..1) di una forma d'onda di parlato: parole separate da brevi pause.
 
@@ -245,7 +242,7 @@ def splash_pixmap(progress: float, message: str, version: str = "",
         p.drawText(QRectF(head_x - 10 - tc_w, head_top - 12, tc_w, 14),
                    Qt.AlignRight | Qt.AlignVCenter, tc)
 
-    # Icona, nome e descrizione.
+    # Icona e nome, centrato sull'icona. Niente descrizione: su Windows non ci stava.
     icon_size = 56
     icon_y = BANNER_H + 30
     icon = draw_app_icon(round(icon_size * dpr), margin=0.0)
@@ -254,12 +251,8 @@ def splash_pixmap(progress: float, message: str, version: str = "",
     text_x = _PAD + icon_size + 18
     p.setPen(col("text"))
     p.setFont(_font(platform_support.ui_font_family(), 22, QFont.DemiBold))
-    p.drawText(QRectF(text_x, icon_y, w - text_x - _PAD, 30),
+    p.drawText(QRectF(text_x, icon_y, w - text_x - _PAD, icon_size),
                Qt.AlignLeft | Qt.AlignVCenter, "Sottovoce")
-    p.setPen(col("dim"))
-    p.setFont(_font(platform_support.ui_font_family(), 13))
-    p.drawText(QRectF(text_x, icon_y + 32, w - text_x - _PAD, 20),
-               Qt.AlignLeft | Qt.AlignVCenter, TAGLINE)
 
     # In fondo: messaggio di avanzamento e versione.
     foot_y = h - 40
