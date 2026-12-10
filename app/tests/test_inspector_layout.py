@@ -96,12 +96,40 @@ def test_focus_chain_starts_with_text(app):
     insp.deleteLater()
 
 
+def _width_report(content) -> str:
+    """Larghezza minima di ogni riga e dei suoi widget: dice quale riga allarga il pannello
+    (su Windows lo stile e i font sono diversi da quelli del Mac)."""
+    from PySide6.QtWidgets import QApplication as _A
+
+    def describe(item) -> str:
+        w = item.widget()
+        if w is not None:
+            if w.isHidden():
+                return ""
+            name = w.accessibleName() or (w.text() if hasattr(w, "text") else "")
+            return f"{type(w).__name__}({name})={w.minimumSizeHint().width()}/{w.minimumWidth()}"
+        inner = item.layout()
+        if inner is None:
+            return ""
+        parts = [d for d in (describe(inner.itemAt(j)) for j in range(inner.count())) if d]
+        return f"[{item.minimumSize().width()}: " + ", ".join(parts) + "]"
+
+    lay = content.layout()
+    lines = [f"stile {_A.style().name()}, font {_A.font().family()} {_A.font().pointSizeF()}"]
+    for i in range(lay.count()):
+        d = describe(lay.itemAt(i))
+        if d:
+            lines.append(f"{lay.itemAt(i).minimumSize().width()} {d}")
+    return "\n".join(lines)
+
+
 def test_inspector_fits_its_usual_width(app):
     """Inizio e Fine sulla stessa riga non allargano il pannello (niente testo tagliato)."""
     from PySide6.QtWidgets import QScrollArea
     insp, _ = _inspector([Subtitle(0, 2, "Ciao.", source_text="Hello.")])
     from ui.workspace import INSPECTOR_WIDTH
     scroll = insp.findChild(QScrollArea)
-    assert scroll.widget().minimumSizeHint().width() <= INSPECTOR_WIDTH - 16   # barra a lato
+    assert scroll.widget().minimumSizeHint().width() <= INSPECTOR_WIDTH - 16, \
+        _width_report(scroll.widget())                                       # barra a lato
     insp.deleteLater()
 
