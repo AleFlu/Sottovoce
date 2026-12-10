@@ -134,3 +134,57 @@ def test_filter_bar_is_in_the_tab_order_before_the_table(timeline):
     for btn in (bar.btn_all, bar.btn_reading, bar.btn_spelling, bar.btn_listen,
                 bar.btn_prev, bar.btn_next):
         assert chain.index(btn) < i_view
+
+
+# ── Con un filtro attivo la selezione resta fra le righe filtrate ────────────
+
+def test_delete_under_a_filter_selects_the_next_filtered_row(timeline):
+    timeline.set_issue_filter(FAMILY_READING)              # righe 1 e 4
+    timeline.view.selectRow(1)
+    timeline._delete_selected()
+    QApplication.processEvents()
+    # rimaste: 0 a posto, 1 ortografia, 2 riascolto, 3 lettura (era la 4)
+    assert timeline._current_row() == 3
+    assert [r for r in range(4) if not timeline.view.isRowHidden(r)] == [3]
+
+
+def test_shift_arrows_skip_hidden_rows(timeline):
+    timeline.set_issue_filter(FAMILY_READING)
+    timeline.view.selectRow(1)
+    timeline._go_next_sub()
+    assert timeline._current_row() == 4
+    timeline._go_prev_sub()
+    assert timeline._current_row() == 1
+
+
+def test_playback_does_not_select_hidden_rows(timeline):
+    timeline.set_issue_filter(FAMILY_READING)
+    timeline.view.selectRow(1)
+    timeline.view.setFocus()
+    timeline._on_player_pos(8000)                          # riga 3, nascosta
+    assert timeline._current_row() == 1
+    assert timeline.view.isRowHidden(3)
+    timeline._on_player_pos(10200)                         # riga 4, nel filtro
+    assert timeline._current_row() == 4
+
+
+def test_steps_follow_the_active_filter_count(app):
+    from ui.issue_filter_bar import IssueFilterBar
+    bar = IssueFilterBar()
+    bar.set_counts(5, {FAMILY_READING: 2, FAMILY_SPELLING: 0, FAMILY_LISTEN: 1})
+    assert bar.btn_next.isEnabled()
+    bar.set_filter(FAMILY_SPELLING)
+    assert not bar.btn_next.isEnabled() and not bar.btn_prev.isEnabled()
+    bar.set_filter(FAMILY_LISTEN)
+    assert bar.btn_next.isEnabled()
+    bar.deleteLater()
+
+
+def test_last_problem_of_the_filter_fixed_goes_back_to_all(timeline):
+    timeline.set_issue_filter(FAMILY_SPELLING)             # solo la riga 2
+    timeline.view.selectRow(2)
+    timeline.inspector.text_committed.emit(2, "il cittadino")
+    QApplication.processEvents()
+    assert timeline.issue_bar.btn_all.isChecked()
+    assert not any(timeline.view.isRowHidden(r) for r in range(5))
+    assert timeline._current_row() == 2

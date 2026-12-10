@@ -366,9 +366,7 @@ class InspectorWidget(QWidget):
         layout.addStretch(1)
 
         # Ordine di tab: dall'alto in basso (vedi focus_chain)
-        chain = self.focus_chain()
-        for a, b in zip(chain, chain[1:]):
-            QWidget.setTabOrder(a, b)
+        self._apply_tab_order()
 
         # Stato iniziale: tutto disabilitato
         self._set_enabled(False)
@@ -379,10 +377,16 @@ class InspectorWidget(QWidget):
         SPELLER.notifier.changed.connect(self._update_issues)
 
     def focus_chain(self) -> list:
-        """Campi nell'ordine di Tab, come sullo schermo: Testo → Inizio → Fine →
-        spostamenti → chi parla → Nome…"""
-        return [self.text_edit, self.start_spin, self.end_spin, *self._shift_buttons,
-                *self.speaker_combos, self.rename_btn]
+        """Campi nell'ordine di Tab, come sullo schermo: Testo → parole da correggere →
+        Riascolta → Inizio → Fine → spostamenti → chi parla → Nome…"""
+        return [self.text_edit, *self.spelling_buttons, self.listen_btn, self.start_spin,
+                self.end_spin, *self._shift_buttons, *self.speaker_combos, self.rename_btn]
+
+    def _apply_tab_order(self) -> None:
+        """Rimette i campi in fila dopo il testo (i pulsanti delle parole si ricreano)."""
+        chain = self.focus_chain()
+        for a, b in zip(chain, chain[1:]):
+            QWidget.setTabOrder(a, b)
 
     def _separator(self, layout) -> QFrame:
         """Linea sottile fra due blocchi (colore `line`, vedi _apply_palette)."""
@@ -686,6 +690,7 @@ class InspectorWidget(QWidget):
             self._spelling_words.addWidget(line)
             self._spelling_lines.append(line)
         self._spelling_row.setVisible(bool(words))
+        self._apply_tab_order()
 
     def _on_listen(self, _checked: bool = False) -> None:
         if self._current_row is not None:
@@ -773,7 +778,21 @@ class InspectorWidget(QWidget):
             return
         sub = self._model.subtitle_at(self._current_row) if (self._model and self._current_row is not None) else None
         duration = sub.duration if sub else 0.0
-        self._update_text_stats(self.text_edit.toPlainText(), duration)
+        text = self.text_edit.toPlainText()
+        self._update_text_stats(text, duration)
+        if sub is not None:
+            self._follow_typed_words(text)
+
+    def _follow_typed_words(self, text: str) -> None:
+        """Parole da controllare e da riascoltare secondo il testo che si sta scrivendo (non
+        ancora applicato): una parola già corretta non resta fra i pulsanti."""
+        uncertain, wrong = self._highlighter.current_spans()
+        words = list(dict.fromkeys(text[s:e] for s, e in wrong))
+        if words != [b.text() for b in self.spelling_buttons]:
+            self._set_spelling_words(words)
+        self._listen_row.setVisible(bool(uncertain))
+        self.issues_label.setVisible(
+            not (self._issue_rows or words or uncertain))
 
     def has_uncommitted_text(self) -> bool:
         """True se il campo testo contiene modifiche non ancora confermate."""

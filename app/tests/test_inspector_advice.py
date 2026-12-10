@@ -245,3 +245,39 @@ def test_selected_row_stays_on_screen_after_a_filter_change(app):
     rect = tl.view.visualRect(tl.model.index(201, 0))
     assert tl.view.viewport().rect().intersects(rect)
     tl.deleteLater()
+
+
+def _tab_walk_from(widget, stop):
+    """Widget raggiunti con Tab da ``widget`` fino a ``stop`` (escluso)."""
+    from PySide6.QtCore import Qt
+    seen, w = [], widget.nextInFocusChain()
+    while w is not stop and w is not widget:
+        if (w.focusPolicy() & Qt.TabFocus) and w.isVisible() and w.isEnabled():
+            seen.append(w)
+        w = w.nextInFocusChain()
+    return seen
+
+
+def test_word_buttons_come_right_after_the_text_with_tab(app):
+    insp, _ = _inspector([Subtitle(0, 2, "il cittadinno vota")])
+    assert _tab_walk_from(insp.text_edit, insp.start_spin) == insp.spelling_buttons
+    insp.deleteLater()
+
+
+def test_listen_button_comes_right_after_the_text_with_tab(app):
+    insp, _ = _inspector([Subtitle(0, 2, "così colorato", asr_text="così colorato",
+                                   uncertain=("colorato",))])
+    assert _tab_walk_from(insp.text_edit, insp.start_spin) == [insp.listen_btn]
+    insp.deleteLater()
+
+
+def test_word_buttons_follow_what_is_being_typed(app):
+    insp, _ = _inspector([Subtitle(0, 2, "il cittadinno vota")])
+    insp.text_edit.setPlainText("il cittadino vota")      # corretto, non ancora applicato
+    QApplication.processEvents()
+    assert insp.spelling_buttons == []
+    assert insp.issues_label.isVisible()
+    insp.text_edit.setPlainText("il cittadino votta")
+    QApplication.processEvents()
+    assert [b.text() for b in insp.spelling_buttons] == ["votta"]
+    insp.deleteLater()

@@ -309,7 +309,9 @@ veloce, a testo identico. L'app impara la velocità vera e la usa per le stime.
   per tipo, sempre allo stesso posto; il tooltip della riga li elenca tutti.
 - **Filtri** sopra la tabella (`ui/issue_filter_bar.py`): quante righe ha ogni tipo; un clic
   mostra solo quelle (un secondo clic torna a Tutti), **‹ ›** vanno al problema precedente o
-  successivo. La riga appena corretta resta visibile finché non si passa a un'altra.
+  successivo. La riga appena corretta resta visibile finché non si passa a un'altra; corretto
+  l'ultimo problema del tipo scelto si torna a Tutti. Con un filtro attivo eliminare una riga,
+  Maiusc+←/→ e la riproduzione restano fra le righe filtrate.
 - **Inspector**: in alto il testo, sotto gli avvisi con il rimedio in numeri ("Allunga di
   0,30 s o togli 6 caratteri"), le parole da correggere come pulsanti (clic = suggerimenti e
   "Aggiungi al dizionario") e **Riascolta** per le parole incerte. Poi l'originale, se il

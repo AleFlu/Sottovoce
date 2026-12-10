@@ -1233,6 +1233,11 @@ class SubtitleTimeline(QWidget):
             for f in self.model.row_review(r).families:
                 counts[f] += 1
         self.issue_bar.set_counts(self.model.rowCount(), counts)
+        if self._issue_filter and counts.get(self._issue_filter, 0) == 0:
+            # corretto l'ultimo problema del tipo filtrato: di nuovo tutte le righe (la
+            # selezionata resta dov'è), invece di una tabella con una riga sola
+            self.set_issue_filter("")
+            return
         self._apply_issue_filter()
 
     def _apply_issue_filter(self) -> None:
@@ -1514,7 +1519,15 @@ class SubtitleTimeline(QWidget):
         self.undo_stack.push(DeleteSubtitleCommand(self.model, rows))
         remaining = self.model.rowCount()
         if remaining > 0:
-            self.view.selectRow(min(first, remaining - 1))
+            target = min(first, remaining - 1)
+            if self._issue_filter:
+                # con un filtro si resta fra le sue righe: la successiva, o la precedente
+                wanted = self.model.family_rows(self._issue_filter)
+                after = [r for r in wanted if r >= first]
+                before = [r for r in wanted if r < first]
+                if after or before:
+                    target = after[0] if after else before[-1]
+            self.view.selectRow(target)
 
     # ---- Find & Replace ----
 
@@ -1584,6 +1597,8 @@ class SubtitleTimeline(QWidget):
         row = self.row_at_time(ms / 1000.0)
         if row < 0 or row == self._current_row() or self._follow_blocked():
             return
+        if self.view.isRowHidden(row):
+            return          # fuori dal filtro: la riproduzione non la fa comparire
         self.view.selectRow(row)
         self.view.scrollTo(self.model.index(row, COL_TEXT), QAbstractItemView.EnsureVisible)
 
@@ -1686,12 +1701,22 @@ class SubtitleTimeline(QWidget):
         self._shortcut_forward()
         self.jkl_pressed.emit("L")
 
+    def _visible_step(self, row: int, step: int) -> int:
+        """Riga visibile successiva (+1) o precedente (-1); ai bordi resta ``row``. Con un
+        filtro le righe nascoste si saltano, come fanno ↑/↓."""
+        r = row + step
+        while 0 <= r < self.model.rowCount():
+            if not self.view.isRowHidden(r):
+                return r
+            r += step
+        return row
+
     def _go_prev_sub(self):
         n = self.model.rowCount()
         if n == 0:
             return
         row = max(0, self._current_row())
-        target = max(0, row - 1)
+        target = self._visible_step(row, -1)
         sub = self.model.subtitle_at(target)
         if sub:
             if self.player is not None:
@@ -1703,7 +1728,7 @@ class SubtitleTimeline(QWidget):
         if n == 0:
             return
         row = max(0, self._current_row())
-        target = min(n - 1, row + 1)
+        target = self._visible_step(row, +1)
         sub = self.model.subtitle_at(target)
         if sub:
             if self.player is not None:

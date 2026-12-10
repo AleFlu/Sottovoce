@@ -101,7 +101,10 @@ def test_focus_chain_starts_with_text(app):
     insp, _ = _inspector([Subtitle(0, 2, "Ciao.")])
     chain = insp.focus_chain()
     assert chain[0] is insp.text_edit
-    assert chain[1:3] == [insp.start_spin, insp.end_spin]
+    # poi le parole da correggere e Riascolta (se visibili), quindi i tempi
+    i = chain.index(insp.listen_btn)
+    assert chain[1:i] == insp.spelling_buttons
+    assert chain[i + 1:i + 3] == [insp.start_spin, insp.end_spin]
     assert chain[-1] is insp.rename_btn
     insp.deleteLater()
 

@@ -53,6 +53,7 @@ class IssueFilterBar(QWidget):
         lay.setSpacing(2)
 
         self._last_filter = ""
+        self._counts: Dict[str, int] = {}
         self._group = QButtonGroup(self)
         self._group.setExclusive(True)
         self._family_of: Dict[QToolButton, str] = {}
@@ -114,21 +115,28 @@ class IssueFilterBar(QWidget):
             if fam == family:
                 btn.setChecked(True)
                 self._last_filter = family
+                self._update_steps()
                 return
 
     def set_counts(self, total: int, counts: Dict[str, int]) -> None:
         self.btn_all.setText(f"Tutti {total}")
-        problems = 0
+        self._counts = {f: int(counts.get(f, 0)) for f in _FAMILY_LABELS}
         for btn, family in self._family_of.items():
             if not family:
                 continue
-            n = int(counts.get(family, 0))
-            problems += n
+            n = self._counts[family]
             btn.setText(f"{_FAMILY_LABELS[family]} {n}")
             # a 0 grigio, ma il filtro attivo resta cliccabile (per tornare a "Tutti")
             btn.setEnabled(n > 0 or btn.isChecked())
-        self.btn_prev.setEnabled(problems > 0)
-        self.btn_next.setEnabled(problems > 0)
+        self._update_steps()
+
+    def _update_steps(self) -> None:
+        """‹ › attive solo se c'è un problema da raggiungere: del tipo filtrato, o di uno
+        qualunque con "Tutti"."""
+        family = self.current_filter()
+        n = self._counts.get(family, 0) if family else sum(self._counts.values())
+        self.btn_prev.setEnabled(n > 0)
+        self.btn_next.setEnabled(n > 0)
 
     # ---- interni ----
 
@@ -139,6 +147,7 @@ class IssueFilterBar(QWidget):
             self.btn_all.setChecked(True)
             family = ""
         self._last_filter = family
+        self._update_steps()
         self.filter_changed.emit(family)
 
     def _apply_icons(self, *_):
