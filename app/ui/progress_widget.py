@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 
 from core.constants import SUPPORTED_AUDIO_EXTS
 from core.transcription_worker import TranscriptionWorker
+from core.translation import ITALIAN_LANGUAGE_NAMES
 from core.translation_models import speed_key
 from core.translation_worker import TranslationWorker
 from core.work_locks import WorkLocks
@@ -193,9 +194,6 @@ PHASES = (
 
 _PH_PENDING, _PH_ACTIVE, _PH_DONE = "pending", "active", "done"
 
-# Nomi delle lingue d'arrivo nella fase della traduzione ("Traduzione in italiano")
-_TARGET_NAMES = {"it": "italiano", "en": "inglese", "es": "spagnolo", "fr": "francese",
-                 "de": "tedesco"}
 
 
 # La velocità della traduzione si impara solo se il modello ha tradotto almeno questa
@@ -214,7 +212,7 @@ def translation_speed(secs: float, subtitles: int, cached: float) -> Optional[fl
 
 
 def translation_phase_name(target_lang: str) -> str:
-    return f"Traduzione in {_TARGET_NAMES.get(target_lang, target_lang)}"
+    return f"Traduzione in {ITALIAN_LANGUAGE_NAMES.get(target_lang, target_lang)}"
 
 
 def phase_for_status(msg: str) -> Optional[int]:

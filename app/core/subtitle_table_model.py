@@ -22,7 +22,8 @@ configurazione `refresh_checks()` aggiorna colori e avvisi.
 from __future__ import annotations
 import math
 import re
-from typing import Callable, Dict, List, Optional
+from dataclasses import dataclass
+from typing import Callable, Dict, List, Optional, Tuple
 
 from PySide6.QtCore import (
     Qt, QAbstractTableModel, QModelIndex, Signal
@@ -61,8 +62,35 @@ ISSUE_TOO_FAST = "too_fast"
 ISSUE_OVERLAP = "overlap"
 ISSUE_EMPTY = "empty"
 
+# CPS oltre l'obiettivo di lettura ma non oltre il massimo: solo un avviso (non è in
+# row_issue_codes, che resta l'elenco dei problemi veri; lo aggiunge row_review)
+ISSUE_FAST = "fast"
+
 # Codici che rendono la riga un errore (gli altri sono avvisi)
 ERROR_ISSUE_CODES = frozenset({ISSUE_END_BEFORE_START, ISSUE_OVERLAP, ISSUE_EMPTY})
+# Codici rossi nella famiglia "lettura" (troppo veloce è rosso, come il CPS oltre il massimo)
+_READING_ERRORS = ERROR_ISSUE_CODES | {ISSUE_TOO_FAST}
+
+# ---- Famiglie di avvisi: tabella, filtri e Inspector le mostrano allo stesso modo ----
+FAMILY_READING = "reading"     # tempi e velocità di lettura
+FAMILY_SPELLING = "spelling"   # parole sconosciute al dizionario
+FAMILY_LISTEN = "listen"       # parole incerte di Whisper, da riascoltare
+FAMILIES = (FAMILY_READING, FAMILY_SPELLING, FAMILY_LISTEN)
+
+
+@dataclass(frozen=True)
+class RowReview:
+    """Avvisi di una riga, divisi per famiglia."""
+    codes: Tuple[str, ...] = ()          # codici di lettura (ISSUE_*), ISSUE_FAST compreso
+    reading: Optional[str] = None        # "err" | "warn" | None
+    misspelled: Tuple[str, ...] = ()     # parole da controllare, senza ripetizioni
+    uncertain: Tuple[str, ...] = ()      # parole incerte di Whisper, senza ripetizioni
+
+    @property
+    def families(self) -> Tuple[str, ...]:
+        present = {FAMILY_READING: bool(self.codes), FAMILY_SPELLING: bool(self.misspelled),
+                   FAMILY_LISTEN: bool(self.uncertain)}
+        return tuple(f for f in FAMILIES if present[f])
 
 
 # ---- Parsing timestamp ----
@@ -262,6 +290,33 @@ class SubtitleTableModel(QAbstractTableModel):
         if not sub.text.strip():
             codes.append(ISSUE_EMPTY)
         return codes
+
+    def row_review(self, row: int) -> RowReview:
+        """Avvisi della riga divisi per famiglia (vedi RowReview)."""
+        if not (0 <= row < len(self._subs)):
+            return RowReview()
+        from core.spelling import SPELLER, uncertain_spans   # import pigro: dizionari pesanti
+        sub = self._subs[row]
+        codes = list(self.row_issue_codes(row))
+        text_len = len(sub.text.strip())
+        if not codes and sub.duration > 0 and text_len:
+            if text_len / sub.duration > active_readability().warn_cps:
+                codes.append(ISSUE_FAST)
+        reading = None
+        if codes:
+            reading = "err" if any(c in _READING_ERRORS for c in codes) else "warn"
+
+        def words(spans) -> Tuple[str, ...]:
+            return tuple(dict.fromkeys(sub.text[s:e] for s, e in spans))
+
+        return RowReview(
+            codes=tuple(codes), reading=reading,
+            misspelled=words(SPELLER.misspelled_spans(sub.text, sub.asr_text)),
+            uncertain=words(uncertain_spans(sub.text, sub.uncertain, sub.asr_text)))
+
+    def family_rows(self, family: str) -> List[int]:
+        """Righe che hanno un avviso della famiglia ``family``."""
+        return [r for r in range(len(self._subs)) if family in self.row_review(r).families]
 
     def _issue_message(self, code: str, sub: Subtitle) -> str:
         if code == ISSUE_END_BEFORE_START:

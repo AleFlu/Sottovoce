@@ -32,6 +32,10 @@ from core.transcription_config import ReadabilityLimits
 LANGUAGE_NAMES: Dict[str, str] = {
     "en": "English", "it": "Italian", "es": "Spanish", "fr": "French", "de": "German",
 }
+# Gli stessi nomi in italiano, per l'interfaccia ("Traduzione in italiano", "Originale · inglese")
+ITALIAN_LANGUAGE_NAMES: Dict[str, str] = {
+    "it": "italiano", "en": "inglese", "es": "spagnolo", "fr": "francese", "de": "tedesco",
+}
 
 # Versione delle istruzioni: cambiandole, le traduzioni in cache fatte con quelle vecchie
 # non si riusano (core.translate_project.cache_context). 3: si accorcia ogni riga oltre il
