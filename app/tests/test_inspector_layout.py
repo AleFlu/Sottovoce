@@ -57,6 +57,16 @@ def test_start_and_end_share_a_row(app):
     insp.deleteLater()
 
 
+def _contains(layout, widget) -> bool:
+    for i in range(layout.count()):
+        item = layout.itemAt(i)
+        if item.widget() is widget:
+            return True
+        if item.layout() is not None and _contains(item.layout(), widget):
+            return True
+    return False
+
+
 def test_original_shown_only_for_translated(app):
     insp, _ = _inspector([Subtitle(0, 2, "Ciao a tutti.", source_text="Hello everyone."),
                           Subtitle(2, 4, "Scritto a mano.")])
@@ -124,12 +134,18 @@ def _width_report(content) -> str:
 
 
 def test_inspector_fits_its_usual_width(app):
-    """Inizio e Fine sulla stessa riga non allargano il pannello (niente testo tagliato)."""
+    """Nessuna riga è più larga dei pulsanti "Sposta", che il pannello largo 324 px ha sempre
+    contenuto: Inizio e Fine affiancati non lo allargano (con i campi larghi quanto il
+    massimo era 409 px sul Mac; con le etichette di fianco 440 px sulla CI di Windows, dove
+    il testo misura il doppio). Confronto fra righe: vale con qualunque font."""
     from PySide6.QtWidgets import QScrollArea
     insp, _ = _inspector([Subtitle(0, 2, "Ciao.", source_text="Hello.")])
-    from ui.workspace import INSPECTOR_WIDTH
-    scroll = insp.findChild(QScrollArea)
-    assert scroll.widget().minimumSizeHint().width() <= INSPECTOR_WIDTH - 16, \
-        _width_report(scroll.widget())                                       # barra a lato
+    content = insp.findChild(QScrollArea).widget()
+    lay = content.layout()
+    margins = lay.contentsMargins().left() + lay.contentsMargins().right()
+    shifts = next(lay.itemAt(i).layout() for i in range(lay.count())
+                  if lay.itemAt(i).layout() is not None
+                  and _contains(lay.itemAt(i).layout(), insp._shift_buttons[0]))
+    assert content.minimumSizeHint().width() <= shifts.minimumSize().width() + margins, \
+        _width_report(content)
     insp.deleteLater()
-

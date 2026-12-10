@@ -268,9 +268,12 @@ class InspectorWidget(QWidget):
         times_title = QLabel("Tempi")
         times_title.setObjectName("inspectorLabel")
         layout.addWidget(times_title)
+        # Inizio e Fine affiancati, ognuno con l'etichetta sopra: così la riga non è più
+        # larga dei pulsanti "Sposta" anche con font grandi (sulla CI di Windows, etichette
+        # di fianco: 440 px)
         times_row = QHBoxLayout()
         times_row.setContentsMargins(0, 0, 0, 0)
-        times_row.setSpacing(6)
+        times_row.setSpacing(8)
 
         def time_spin(label: str, accessible: str, slot) -> QDoubleSpinBox:
             lbl = QLabel(label)
@@ -288,13 +291,15 @@ class InspectorWidget(QWidget):
             spin.setMinimumWidth(
                 QFontMetrics(self._mono_font(13)).horizontalAdvance("0000,000 s") + 24)
             spin.editingFinished.connect(slot)
-            times_row.addWidget(lbl)
-            times_row.addWidget(spin, 1)
+            col = QVBoxLayout()
+            col.setSpacing(4)
+            col.addWidget(lbl)
+            col.addWidget(spin)
+            times_row.addLayout(col, 1)
             return spin
 
         self.start_spin = time_spin("Inizio", "Inizio sottotitolo (secondi)",
                                     self._on_start_changed)
-        times_row.addSpacing(4)
         self.end_spin = time_spin("Fine", "Fine sottotitolo (secondi)", self._on_end_changed)
         layout.addLayout(times_row)
 
