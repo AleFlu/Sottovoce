@@ -61,7 +61,16 @@ if errorlevel 1 (
     exit /b 1
 )
 
+REM ── Strumenti per i test (pytest, ruff) ──────────────────────────────────────
+echo [INFO] Strumenti per i test...
+pip install -r "%REPO_ROOT%\requirements-dev.txt" --quiet
+if errorlevel 1 (
+    echo [AVVISO] pytest e ruff non installati: pip install -r requirements-dev.txt
+)
+
 REM ── Verifica ffmpeg ───────────────────────────────────────────────────────────
+REM Della versione si mostra solo la prima riga, senza goto: cmd non accetta un'etichetta
+REM dentro un blocco tra parentesi e lo script si fermava qui.
 where ffmpeg >nul 2>&1
 if errorlevel 1 (
     echo [AVVISO] ffmpeg non trovato nel PATH.
@@ -70,11 +79,7 @@ if errorlevel 1 (
     echo Poi metti ffmpeg.exe nel PATH.
     echo.
 ) else (
-    for /f "tokens=*" %%i in ('ffmpeg -version 2^>^&1 ^| findstr /i "ffmpeg version"') do (
-        echo [INFO] %%i
-        goto :ffmpeg_ok
-    )
-    :ffmpeg_ok
+    for /f "tokens=*" %%i in ('ffmpeg -version 2^>^&1 ^| findstr /b /c:"ffmpeg version"') do echo [INFO] %%i
 )
 
 REM ── Modello Whisper ───────────────────────────────────────────────────────────
