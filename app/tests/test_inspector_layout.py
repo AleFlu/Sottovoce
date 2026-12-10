@@ -104,3 +104,4 @@ def test_inspector_fits_its_usual_width(app):
     scroll = insp.findChild(QScrollArea)
     assert scroll.widget().minimumSizeHint().width() <= INSPECTOR_WIDTH - 16   # barra a lato
     insp.deleteLater()
+

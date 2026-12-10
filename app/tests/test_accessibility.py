@@ -181,8 +181,9 @@ def test_tab_order_editor(win):
     _assert_order(names, _HEADER + [
         "Dividi", "Unisci", "Elimina", "Importa", "Trova e sostituisci", "Ispettore",
         "Cerca nei sottotitoli", "Esporta SRT", "Altri formati di esportazione",
-        "Elenco sottotitoli", "Inizio sottotitolo", "Fine sottotitolo", "Sposta di −100 ms",
-        "Sposta di +100 ms", "Testo del sottotitolo", "Forma d'onda", "Riproduci", "Ferma",
+        "Tutti", "Elenco sottotitoli", "Testo del sottotitolo", "Inizio sottotitolo",
+        "Fine sottotitolo", "Sposta di −100 ms", "Sposta di +100 ms", "Chi parla",
+        "Forma d'onda", "Riproduci", "Ferma",
         "Posizione di riproduzione", "Volume", "Velocità di riproduzione",
         "Ripeti il sottotitolo selezionato",
     ])
