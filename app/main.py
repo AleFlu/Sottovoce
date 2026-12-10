@@ -169,6 +169,8 @@ def main():
     app.setApplicationName("Sottovoce")
     app.setApplicationVersion("1.0.2")
     app.setOrganizationName("Video SRT")
+    from ui.qt_language import install_qt_translations
+    install_qt_translations(app)
 
     # ---- Font IBM Plex (prima del tema: il QSS li richiama per nome) ----
     from ui.fonts import load_app_fonts

@@ -126,7 +126,7 @@ def check_qt() -> str:
     from ui import icons
     from ui.fonts import load_app_fonts
 
-    QApplication.instance() or QApplication([sys.argv[0]])
+    app = QApplication.instance() or QApplication([sys.argv[0]])
     families = load_app_fonts()
     if not families:
         raise RuntimeError("font IBM Plex non caricati")
@@ -136,7 +136,11 @@ def check_qt() -> str:
     decoders = QMediaFormat().supportedFileFormats(QMediaFormat.Decode)
     if not decoders:
         raise RuntimeError("Qt Multimedia senza backend (anteprima video non funzionerebbe)")
-    return f"font {', '.join(families)}; Qt Multimedia: {len(decoders)} formati"
+    from ui.qt_language import install_qt_translations
+    if install_qt_translations(app) is None:
+        raise RuntimeError("traduzioni di Qt mancanti: pulsanti Yes / No in inglese")
+    return (f"font {', '.join(families)}; Qt Multimedia: {len(decoders)} formati; "
+            "testi di Qt in italiano")
 
 
 def check_export_and_preprocess() -> str:

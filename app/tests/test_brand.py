@@ -198,3 +198,24 @@ def test_splash_shows_only_the_name_beside_the_icon(app):
     assert rows, "nome non trovato"
     assert (rows[0] + rows[-1]) / 2 == pytest.approx(icon_top + icon_size / 2, abs=3)
     assert rows[-1] - rows[0] < 30                           # una riga sola
+
+
+def test_qt_standard_texts_are_italian(app):
+    """I pulsanti standard di Qt (Sì / No delle domande) e il menu del clic destro nei
+    campi di testo sono in italiano, come il resto dell'app."""
+    from PySide6.QtCore import QCoreApplication
+    from PySide6.QtWidgets import QMessageBox
+
+    from ui.qt_language import install_qt_translations
+
+    translator = install_qt_translations(app)
+    try:
+        assert translator is not None
+        box = QMessageBox(QMessageBox.Question, "Domanda", "Va bene?",
+                          QMessageBox.Yes | QMessageBox.No)
+        texts = {box.button(QMessageBox.Yes).text().replace("&", ""),
+                 box.button(QMessageBox.No).text().replace("&", "")}
+        assert texts == {"Sì", "No"}
+        assert QCoreApplication.translate("QLineEdit", "&Undo") != "&Undo"
+    finally:
+        QCoreApplication.removeTranslator(translator)

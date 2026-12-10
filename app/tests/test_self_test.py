@@ -117,3 +117,14 @@ def test_check_network_info_reports_system_certificates(app):
     if sys.platform.startswith("linux"):
         pytest.skip("su Linux il backend dello stato della rete può mancare")
     assert "certificati di sistema" in self_test.check_network_info()
+
+
+def test_check_qt_finds_the_italian_qt_texts(app):
+    """Nell'app compilata ci devono essere le traduzioni di Qt (pulsanti Sì / No)."""
+    from PySide6.QtCore import QCoreApplication, QTranslator
+
+    before = set(app.findChildren(QTranslator))
+    report = self_test.check_qt()
+    for translator in set(app.findChildren(QTranslator)) - before:
+        QCoreApplication.removeTranslator(translator)
+    assert "testi di Qt in italiano" in report
