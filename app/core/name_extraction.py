@@ -225,14 +225,20 @@ def extract_names(text: str, known: Optional[Callable[[str], bool]] = None,
             order.setdefault(key, len(order))
     # un termine attaccato a un nome già visto da solo si stacca: "Jedi Obi-Wan Kenobi" →
     # "Jedi" + "Obi-Wan Kenobi" (quando il dizionario non conosce "Jedi"). Solo se il nome
-    # già visto è di almeno due parole: "Paul" da solo non stacca "Paul Atreides"
+    # già visto è di almeno due parole: "Paul" da solo non stacca "Paul Atreides".
+    # Si stacca anche una parola vista da sola più spesso del nome lungo, se ne resta un
+    # nome di almeno due parole: "Gesserit Margot Fenring" → "Gesserit" + "Margot Fenring"
+    # (in italiano "Bene" è nel dizionario e di "Bene Gesserit" resta "Gesserit")
     for key in sorted((k for k in counts if k.count(" ") >= 2), key=lambda k: -len(k)):
         if key not in counts:
             continue
         words = key.split(" ")
         for cut in range(1, len(words)):
             head, tail = " ".join(words[:cut]), " ".join(words[cut:])
-            if (" " in tail and tail in counts) or (" " in head and head in counts):
+            frequent_head = (" " not in head and " " in tail
+                             and counts.get(head, 0) > counts[key])
+            if (" " in tail and tail in counts) or (" " in head and head in counts) \
+                    or frequent_head:
                 n = counts.pop(key)
                 for piece, shown_piece in ((head, shown[key].split(" ", cut)[:cut]),
                                            (tail, shown[key].split(" ", cut)[cut:])):

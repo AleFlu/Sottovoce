@@ -152,3 +152,25 @@ def test_term_before_a_known_name_is_split_off():
     names = extract_names(text, known=lambda w: w.lower() in {"il", "maestro", "poi", "arriva"})
     assert "Jedi" in names and "Obi-Wan Kenobi" in names
     assert "Jedi Obi-Wan Kenobi" not in names
+
+
+def test_frequent_term_before_a_name_seen_once_is_split_off():
+    """Wikipedia italiana di Dune - Parte due: "bene" è nel dizionario, quindi resta
+    "Gesserit", attaccato una volta sola a "Margot Fenring": usciva "Gesserit Margot
+    Fenring" come un nome solo."""
+    text = ("Le Bene Gesserit guidano i Fremen. Paul usa le abilità Bene Gesserit. "
+            "Su Giedi arriva la Bene Gesserit Margot Fenring, che mette alla prova Feyd. "
+            "Le profezie Bene Gesserit convertono i Fremen.")
+    known = {"le", "bene", "guidano", "paul", "usa", "su", "giedi", "arriva", "la", "che",
+             "mette", "alla", "prova", "profezie", "convertono", "i"}
+    names = extract_names(text, known=lambda w: w.lower() in known)
+    assert "Margot Fenring" in names
+    assert "Gesserit Margot Fenring" not in names
+
+
+def test_full_name_is_not_cut_after_a_frequent_first_name():
+    """Il nome resta intero se dopo il taglio resterebbe una parola sola."""
+    text = "Paul parte. Poi Paul combatte. Arriva Paul Atreides. Ecco Paul e Chani."
+    names = extract_names(text, known=lambda w: w.lower() in {"parte", "poi", "combatte",
+                                                               "arriva", "ecco"})
+    assert "Paul Atreides" in names
