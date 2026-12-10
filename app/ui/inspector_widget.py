@@ -11,22 +11,26 @@ per evitare cicli).
 """
 
 from __future__ import annotations
+import math
 from typing import Optional
 
 from PySide6.QtCore import Qt, Signal, QEvent
 from PySide6.QtGui import QFontMetrics, QTextCursor
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QDoubleSpinBox,
-    QPlainTextEdit, QFrame, QPushButton, QScrollArea, QComboBox, QInputDialog
+    QPlainTextEdit, QFrame, QPushButton, QScrollArea, QComboBox, QInputDialog, QMenu
 )
 
 from core.spelling import SPELLER
 from core.subtitle_layout import is_dialogue
-from core.subtitle_table_model import SubtitleTableModel
+from core.subtitle_table_model import (
+    ISSUE_EMPTY, ISSUE_END_BEFORE_START, ISSUE_FAST, ISSUE_OVERLAP, ISSUE_TOO_FAST,
+    ISSUE_TOO_SHORT, RowReview, SubtitleTableModel,
+)
 from core.transcription_config import active_readability
 from core.translation import ITALIAN_LANGUAGE_NAMES
 from ui import icons, theme
-from ui.review_marks import ReviewHighlighter, marks_for
+from ui.review_marks import ReviewHighlighter
 import platform_support
 
 
@@ -35,19 +39,49 @@ def _quote(words) -> str:
     return ", ".join(f"«{w}»" for w in words)
 
 
-def review_notes(sub) -> list:
-    """Righe della Diagnostica per parole incerte ed errori di ortografia."""
-    if sub is None:
-        return []
-    uncertain, wrong = marks_for(sub.text, sub)
-    notes = []
-    if wrong:
-        words = list(dict.fromkeys(sub.text[s:e] for s, e in wrong))
-        notes.append((f"Ortografia da controllare: {_quote(words)}", "warn"))
-    if uncertain:
-        words = list(dict.fromkeys(sub.text[s:e] for s, e in uncertain))
-        notes.append((f"Parole incerte, da riascoltare: {_quote(words)}", "dim"))
-    return notes
+def _num(value: float, digits: int) -> str:
+    """Numero all'italiana: 0,30 invece di 0.30."""
+    return f"{value:.{digits}f}".replace(".", ",")
+
+
+def _limit(value: float) -> str:
+    return f"{value:g}".replace(".", ",")
+
+
+# Parole da controllare: al massimo tre pulsanti per riga (il pannello è stretto)
+_WORDS_PER_ROW = 3
+
+
+def reading_advice(sub, review: RowReview, limits, next_start: Optional[float] = None) -> list:
+    """Avvisi di lettura con il rimedio in numeri: (testo, token colore), uno per problema."""
+    lines = []
+    n = len(sub.text.strip())
+    d = sub.duration
+    for code in review.codes:
+        if code in (ISSUE_TOO_FAST, ISSUE_FAST) and d > 0:
+            limit = limits.max_cps if code == ISSUE_TOO_FAST else limits.warn_cps
+            longer = n / limit - d
+            fewer = max(1, math.ceil(n - limit * d - 1e-9))
+            fix = (f"Allunga di {_num(longer, 2)} s o togli {fewer} "
+                   f"{'carattere' if fewer == 1 else 'caratteri'}.")
+            if code == ISSUE_TOO_FAST:
+                lines.append((f"Troppo veloce: {_num(n / d, 1)} caratteri al secondo "
+                              f"(massimo {_limit(limit)}). {fix}", "err"))
+            else:
+                lines.append((f"Veloce: {_num(n / d, 1)} caratteri al secondo "
+                              f"(consigliato {_limit(limit)}). {fix}", "warn"))
+        elif code == ISSUE_TOO_SHORT:
+            need = limits.min_duration_s
+            lines.append((f"Troppo breve: dura {_num(d, 2)} s, almeno {_num(need, 2)} s. "
+                          f"Allunga di {_num(need - d, 2)} s.", "warn"))
+        elif code == ISSUE_OVERLAP and next_start is not None:
+            lines.append((f"Sovrapposto: finisce {_num(sub.end - next_start, 2)} s dopo "
+                          "l'inizio del successivo.", "err"))
+        elif code == ISSUE_END_BEFORE_START:
+            lines.append(("Tempi errati: la fine è prima dell'inizio.", "err"))
+        elif code == ISSUE_EMPTY:
+            lines.append(("Vuoto: scrivi il testo o elimina il sottotitolo.", "err"))
+    return lines
 
 
 class InspectorWidget(QWidget):
@@ -58,6 +92,7 @@ class InspectorWidget(QWidget):
     shift_requested      = Signal(int, float)     # row, delta_seconds (sposta start+end atomicamente)
     speakers_committed   = Signal(int, tuple)     # row, voci (una, o due per un dialogo)
     rename_requested     = Signal(str, str)       # codice della voce, nuovo nome
+    listen_requested     = Signal(int)            # row: riascoltare dall'inizio
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -158,6 +193,49 @@ class InspectorWidget(QWidget):
         self.issues_label.setObjectName("muted")
         layout.addWidget(self.issues_label)
         self._issue_rows: list = []
+
+        # Ortografia: una parola = un pulsante; clic = correzioni e "Aggiungi al dizionario"
+        self._spelling_row = QWidget()
+        sp_lay = QHBoxLayout(self._spelling_row)
+        sp_lay.setContentsMargins(0, 0, 0, 0)
+        sp_lay.setSpacing(8)
+        self._spelling_icon = QLabel()
+        self._spelling_icon.setFixedSize(16, 16)
+        sp_lay.addWidget(self._spelling_icon, 0, Qt.AlignTop)
+        sp_col = QVBoxLayout()
+        sp_col.setSpacing(4)
+        self._spelling_title = QLabel("Ortografia: clic su una parola per correggerla")
+        self._spelling_title.setWordWrap(True)
+        sp_col.addWidget(self._spelling_title)
+        self._spelling_words = QVBoxLayout()
+        self._spelling_words.setSpacing(4)
+        sp_col.addLayout(self._spelling_words)
+        sp_lay.addLayout(sp_col, 1)
+        layout.addWidget(self._spelling_row)
+        self.spelling_buttons: list = []
+        self._spelling_lines: list = []
+
+        # Da riascoltare: parole incerte della trascrizione e "Riascolta"
+        self._listen_row = QWidget()
+        li_lay = QHBoxLayout(self._listen_row)
+        li_lay.setContentsMargins(0, 0, 0, 0)
+        li_lay.setSpacing(8)
+        self._listen_icon = QLabel()
+        self._listen_icon.setFixedSize(16, 16)
+        li_lay.addWidget(self._listen_icon, 0, Qt.AlignTop)
+        self.listen_label = QLabel("")
+        self.listen_label.setWordWrap(True)
+        li_lay.addWidget(self.listen_label, 1)
+        self.listen_btn = QPushButton("Riascolta")
+        self.listen_btn.setObjectName("inspectorWord")
+        self.listen_btn.setToolTip("Riproduci il sottotitolo dall'inizio")
+        self.listen_btn.setAccessibleName("Riascolta il sottotitolo")
+        icons.bind_icon(self.listen_btn, "play", "text", 12)
+        self.listen_btn.clicked.connect(self._on_listen)
+        li_lay.addWidget(self.listen_btn, 0, Qt.AlignTop)
+        layout.addWidget(self._listen_row)
+        self._spelling_row.setVisible(False)
+        self._listen_row.setVisible(False)
 
         # ---- Originale (solo sottotitoli tradotti): da leggere e copiare, non si modifica ----
         self._source_lang = ""
@@ -331,9 +409,15 @@ class InspectorWidget(QWidget):
             f" color: {c('text')}; }}"
             f"QPlainTextEdit#inspectorText {{ font-size: 14px; padding: 8px 10px; }}"
             f"QLabel#inspectorSource {{ color: {c('dim')}; font-size: 13px; }}"
+            f"QPushButton#inspectorWord {{ font-size: 12px; padding: 2px 8px; min-height: 22px;"
+            f" color: {c('text')}; }}"
         )
         for sep in self._separators:
             sep.setStyleSheet(f"background-color: {c('line')}; border: none;")
+        self._spelling_icon.setPixmap(icons.pixmap("alert", theme.qcolor("warn"), 16))
+        self._spelling_title.setStyleSheet(f"color: {c('warn')};")
+        self._listen_icon.setPixmap(icons.pixmap("alert", theme.qcolor("dim"), 16))
+        self.listen_label.setStyleSheet(f"color: {c('dim')};")
 
     def _on_theme_changed(self, _name=None):
         self._apply_palette()
@@ -393,6 +477,8 @@ class InspectorWidget(QWidget):
             self.char_count_label.setText("0 caratteri")
             self.cps_label.setText("— CPS")
             self._clear_issue_rows()
+            self._spelling_row.setVisible(False)
+            self._listen_row.setVisible(False)
             self.issues_label.setText("—")
             self.issues_label.setVisible(True)
             self._show_source("")
@@ -538,19 +624,87 @@ class InspectorWidget(QWidget):
         if self._model is None or self._current_row is None:
             return
         self._clear_issue_rows()
-        issues = self._model.row_issues(self._current_row)
-        sev = self._model.row_severity(self._current_row)
-        rows = [(i, "err" if sev == "error" else "warn") for i in issues]
-        rows += review_notes(self._model.subtitle_at(self._current_row))
-        if not rows:
-            self.issues_label.setText("Nessun problema rilevato")
-            self.issues_label.setStyleSheet(f"color: {theme.c('dim')};")
-            self.issues_label.setVisible(True)
-        else:
-            self.issues_label.setText("\n".join(text for text, _ in rows))
-            self.issues_label.setVisible(False)
-            for text, token in rows:
-                self._add_issue_row(text, token)
+        row = self._current_row
+        sub = self._model.subtitle_at(row)
+        if sub is None:
+            return
+        review = self._model.row_review(row)
+        nxt = self._model.subtitle_at(row + 1)
+        for text, token in reading_advice(sub, review, active_readability(),
+                                          nxt.start if nxt is not None else None):
+            self._add_issue_row(text, token)
+        self._set_spelling_words(review.misspelled)
+        self.listen_label.setText(f"Da riascoltare: {_quote(review.uncertain)}")
+        self._listen_row.setVisible(bool(review.uncertain))
+        clean = not (self._issue_rows or review.misspelled or review.uncertain)
+        self.issues_label.setText("Nessun problema rilevato")
+        self.issues_label.setStyleSheet(f"color: {theme.c('dim')};")
+        self.issues_label.setVisible(clean)
+
+    def _set_spelling_words(self, words) -> None:
+        """Un pulsante per parola da controllare, a gruppi di _WORDS_PER_ROW per riga."""
+        for line in self._spelling_lines:
+            self._spelling_words.removeWidget(line)
+            line.setParent(None)
+            line.deleteLater()
+        self._spelling_lines = []
+        self.spelling_buttons = []
+        for i in range(0, len(words), _WORDS_PER_ROW):
+            line = QWidget()
+            lay = QHBoxLayout(line)
+            lay.setContentsMargins(0, 0, 0, 0)
+            lay.setSpacing(4)
+            for word in words[i:i + _WORDS_PER_ROW]:
+                btn = QPushButton(word)
+                btn.setObjectName("inspectorWord")
+                btn.setToolTip(f"Correzioni per «{word}»")
+                btn.setAccessibleName(f"Correggi {word}")
+                btn.clicked.connect(lambda _=False, w=word, b=btn: self._show_word_menu(w, b))
+                lay.addWidget(btn)
+                self.spelling_buttons.append(btn)
+            lay.addStretch(1)
+            self._spelling_words.addWidget(line)
+            self._spelling_lines.append(line)
+        self._spelling_row.setVisible(bool(words))
+
+    def _on_listen(self, _checked: bool = False) -> None:
+        if self._current_row is not None:
+            self.listen_requested.emit(self._current_row)
+
+    def _word_span(self, word: str):
+        """(inizio, fine) della prima parola sottolineata uguale a ``word``, o None."""
+        text = self.text_edit.toPlainText()
+        for s, e in self._highlighter.current_spans()[1]:
+            if text[s:e] == word:
+                return s, e
+        return None
+
+    def _word_menu(self, word: str) -> QMenu:
+        """Menu delle correzioni di ``word`` (lo stesso del tasto destro sul testo)."""
+        menu = QMenu(self)
+        self._add_spelling_actions(menu, word, self._word_span(word), None)
+        return menu
+
+    def _show_word_menu(self, word: str, button: QPushButton) -> None:
+        menu = self._word_menu(word)
+        menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
+        menu.deleteLater()
+
+    def _add_spelling_actions(self, menu: QMenu, word: str, span, before) -> None:
+        """Correzioni di ``word`` (sostituiscono ``span``) e "Aggiungi al dizionario",
+        inserite prima dell'azione ``before`` (None = in fondo)."""
+        fixes = SPELLER.suggestions(word) if span is not None else []
+        for fix in fixes:
+            act = menu.addAction(fix)
+            act.triggered.connect(lambda _=False, f=fix, sp=span: self._replace_word(sp, f))
+            menu.insertAction(before, act)
+        if not fixes:
+            none = menu.addAction("Nessun suggerimento")
+            none.setEnabled(False)
+            menu.insertAction(before, none)
+        add = menu.addAction(f"Aggiungi «{word}» al dizionario")
+        add.triggered.connect(lambda _=False, w=word: SPELLER.add_user_word(w))
+        menu.insertAction(before, add)
 
     # ---- Ortografia: menu del tasto destro ----
     def _misspelled_at(self, pos: int):
@@ -566,19 +720,7 @@ class InspectorWidget(QWidget):
         if span is not None:
             word = self.text_edit.toPlainText()[span[0]:span[1]]
             first = menu.actions()[0] if menu.actions() else None
-            fixes = SPELLER.suggestions(word)
-            for fix in fixes:
-                act = menu.addAction(fix)
-                act.triggered.connect(
-                    lambda _=False, f=fix, sp=span: self._replace_word(sp, f))
-                menu.insertAction(first, act)
-            if not fixes:
-                none = menu.addAction("Nessun suggerimento")
-                none.setEnabled(False)
-                menu.insertAction(first, none)
-            add = menu.addAction(f"Aggiungi «{word}» al dizionario")
-            add.triggered.connect(lambda _=False, w=word: SPELLER.add_user_word(w))
-            menu.insertAction(first, add)
+            self._add_spelling_actions(menu, word, span, first)
             if first is not None:
                 menu.insertSeparator(first)
         menu.exec(self.text_edit.mapToGlobal(point))

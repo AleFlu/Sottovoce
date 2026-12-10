@@ -239,13 +239,15 @@ def test_inspector_highlights_and_lists_review_words(app, no_user_words):
     text = "il cittadinno è colorato"
     insp, _ = _inspector(app, [Subtitle(0, 2, text, asr_text="il cittadino è colorato",
                                         uncertain=("colorato",))])
-    labels = [r.findChildren(type(insp.issues_label))[-1].text() for r in insp._issue_rows]
-    assert labels == ["Ortografia da controllare: «cittadinno»"]   # testo modificato
+    # testo modificato: solo l'ortografia, le parole incerte non valgono più
+    assert [b.text() for b in insp.spelling_buttons] == ["cittadinno"]
+    assert insp._listen_row.isHidden()
     insp, _ = _inspector(app, [Subtitle(0, 2, "il cittadinno è colorato",
                                         asr_text="il cittadinno è colorato",
                                         uncertain=("colorato",))])
-    labels = [r.findChildren(type(insp.issues_label))[-1].text() for r in insp._issue_rows]
-    assert labels == ["Parole incerte, da riascoltare: «colorato»"]
+    assert insp.spelling_buttons == []
+    assert not insp._listen_row.isHidden()
+    assert insp.listen_label.text() == "Da riascoltare: «colorato»"
     ranges = insp.text_edit.document().firstBlock().layout().formats()
     assert [(r.start, r.length) for r in ranges
             if r.format.background().color().alpha() > 0] == [(16, 8)]

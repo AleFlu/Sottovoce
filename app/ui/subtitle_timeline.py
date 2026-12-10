@@ -1083,6 +1083,7 @@ class SubtitleTimeline(QWidget):
         self.inspector.shift_requested.connect(self._on_insp_shift)
         self.inspector.speakers_committed.connect(self._on_insp_speakers)
         self.inspector.rename_requested.connect(self._on_insp_rename)
+        self.inspector.listen_requested.connect(self._on_insp_listen)
 
         self.view.selectionModel().currentRowChanged.connect(self._on_row_changed)
         self.view.clicked.connect(self._on_cell_clicked)
@@ -1335,6 +1336,14 @@ class SubtitleTimeline(QWidget):
     def _on_insp_speakers(self, row: int, speakers: tuple):
         if self.model.subtitle_at(row) is not None:
             self.undo_stack.push(SetSpeakersCommand(self.model, row, speakers))
+
+    def _on_insp_listen(self, row: int) -> None:
+        """"Riascolta" dell'Inspector: dall'inizio del sottotitolo, in riproduzione."""
+        sub = self.model.subtitle_at(row)
+        if sub is None or self.player is None:
+            return
+        self.player.seek(int(sub.start * 1000))
+        self.player.play()
 
     def _on_insp_rename(self, code: str, name: str):
         self.undo_stack.push(RenameSpeakerCommand(self.model, code, name))
