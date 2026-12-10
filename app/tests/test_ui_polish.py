@@ -468,7 +468,7 @@ def test_empty_table_shows_placeholder(timeline):
     tl.load_subtitles([])
     assert tl._central_stack.currentWidget() is tl._empty_lbl
     tl.load_subtitles(_subs(1))
-    assert tl._central_stack.currentWidget() is tl.view
+    assert tl._central_stack.currentWidget().isAncestorOf(tl.view)   # tabella + filtri
 
 
 # ── Debounce sincronizzazioni ─────────────────────────────────────────────────

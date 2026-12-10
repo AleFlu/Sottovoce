@@ -49,6 +49,7 @@ from core.undo_commands import (
 from core.audio_player import AudioPlayer
 from core.spelling import SPELLER
 
+from ui.issue_filter_bar import IssueFilterBar
 from ui.inspector_widget import InspectorWidget
 from ui.review_marks import marks_for, paint_wavy, uncertain_fill, visible_spans
 from ui.find_replace_dialog import FindReplaceDialog
@@ -519,9 +520,23 @@ class SubtitleTimeline(QWidget):
 
         self._setup_header()
 
+        # Barra dei filtri sopra la tabella (conteggi per tipo di avviso, ‹ ›)
+        self.issue_bar = IssueFilterBar()
+        self._issue_filter = ""
+        self._issue_timer = QTimer(self)
+        self._issue_timer.setSingleShot(True)
+        self._issue_timer.setInterval(0)          # una volta per raffica di modifiche
+        self._issue_timer.timeout.connect(self._refresh_issues)
+        table_box = QWidget()
+        table_lay = QVBoxLayout(table_box)
+        table_lay.setContentsMargins(0, 0, 0, 0)
+        table_lay.setSpacing(0)
+        table_lay.addWidget(self.issue_bar)
+        table_lay.addWidget(self.view, 1)
+
         central = QWidget()
         self._central_stack = QStackedLayout(central)
-        self._central_stack.addWidget(self.view)
+        self._central_stack.addWidget(table_box)
         self._central_stack.addWidget(self._empty_lbl)
         self._inner.setCentralWidget(central)
 
@@ -1078,6 +1093,9 @@ class SubtitleTimeline(QWidget):
         self.model.dataModified.connect(self._schedule_status)
         self.model.dataModified.connect(self.subtitles_changed)
         self.model.dataModified.connect(self._sync_translation_actions)
+        self.model.dataModified.connect(self._issue_timer.start)
+        self.issue_bar.filter_changed.connect(self.set_issue_filter)
+        self.issue_bar.step_requested.connect(self.step_issue)
         self.undo_stack.cleanChanged.connect(self._schedule_status)
 
         theme.MANAGER.theme_changed.connect(self._on_theme_changed)
@@ -1108,6 +1126,9 @@ class SubtitleTimeline(QWidget):
         self.undo_stack.clear()
         self.model.set_speaker_names(speaker_names)
         self.model.set_subtitles(subtitles)
+        self._issue_filter = ""
+        self.issue_bar.set_filter("")
+        self._refresh_issues()
         if subtitles:
             self.view.selectRow(0)
         self._update_status()
@@ -1189,6 +1210,76 @@ class SubtitleTimeline(QWidget):
     def _on_row_changed(self, current: QModelIndex, _prev: QModelIndex):
         row = current.row() if current.isValid() else None
         self.inspector.show_row(row)
+        if self._issue_filter:
+            # la riga lasciata, se non c'entra più col filtro, ora sparisce
+            self._apply_issue_filter()
+
+    # ---- Filtro per tipo di avviso ----
+
+    def _problem_rows(self, family: str = "") -> List[int]:
+        """Righe con un avviso di ``family`` ("" = qualunque avviso)."""
+        if family:
+            return self.model.family_rows(family)
+        return [r for r in range(self.model.rowCount()) if self.model.row_review(r).families]
+
+    def _refresh_issues(self) -> None:
+        """Ricalcola i conteggi della barra e le righe nascoste dal filtro."""
+        self._issue_timer.stop()
+        counts = {f: 0 for f in FAMILIES}
+        for r in range(self.model.rowCount()):
+            for f in self.model.row_review(r).families:
+                counts[f] += 1
+        self.issue_bar.set_counts(self.model.rowCount(), counts)
+        self._apply_issue_filter()
+
+    def _apply_issue_filter(self) -> None:
+        """Nasconde le righe fuori dal filtro. La riga selezionata resta visibile anche se non
+        c'entra più (appena corretta): sparisce quando si passa a un'altra riga."""
+        n = self.model.rowCount()
+        if not self._issue_filter:
+            for r in range(n):
+                if self.view.isRowHidden(r):
+                    self.view.setRowHidden(r, False)
+            return
+        wanted = set(self.model.family_rows(self._issue_filter))
+        current = self._current_row()
+        for r in range(n):
+            hide = r not in wanted and r != current
+            if self.view.isRowHidden(r) != hide:
+                self.view.setRowHidden(r, hide)
+
+    def set_issue_filter(self, family: str) -> None:
+        """Mostra solo le righe con un avviso di ``family`` ("" = tutte)."""
+        self._issue_filter = family
+        self.issue_bar.set_filter(family)
+        current = self._current_row()
+        rows = self.model.family_rows(family) if family else []
+        if family and current not in rows:
+            # la riga selezionata non c'entra: si va al primo problema del tipo scelto
+            after = [r for r in rows if r > current]
+            target = after[0] if after else (rows[0] if rows else -1)
+            if target >= 0:
+                self.view.selectRow(target)
+        self._apply_issue_filter()
+
+    def step_issue(self, direction: int) -> None:
+        """Va al problema precedente (-1) o successivo (+1) del tipo filtrato; al primo o
+        all'ultimo resta dov'è."""
+        rows = self._problem_rows(self._issue_filter)
+        current = self._current_row()
+        if direction > 0:
+            nxt = [r for r in rows if r > current]
+            target = nxt[0] if nxt else None
+        else:
+            prv = [r for r in rows if r < current]
+            target = prv[-1] if prv else None
+        if target is None:
+            return
+        sub = self.model.subtitle_at(target)
+        if sub is not None and self.player is not None:
+            self.player.seek(int(sub.start * 1000))
+        self.view.selectRow(target)
+        self.view.scrollTo(self.model.index(target, COL_TEXT))
 
     def _on_cell_clicked(self, index: QModelIndex):
         """
