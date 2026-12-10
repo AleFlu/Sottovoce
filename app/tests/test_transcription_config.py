@@ -527,16 +527,17 @@ def test_table_model_follows_active_limits(qapp):
     assert m.data(m.index(0, COL_CPS), Qt.ForegroundRole) is not None
 
 
-def test_issue_word_and_wrap_follow_active_limits():
+def test_fast_warning_and_wrap_follow_active_limits():
     from core.srt_io import subtitles_to_srt, wrap_subtitle_text
-    from ui.subtitle_timeline import issue_word
+    from core.subtitle_table_model import ISSUE_FAST, SubtitleTableModel
     text = "uno due tre quattro cinque sei sette"     # 35 caratteri
+    model = SubtitleTableModel([Subtitle(0.0, len(text) / 12.0, text, asr_text=text)])
     assert wrap_subtitle_text(text) == text
-    assert issue_word([], cps=12.0) is None
+    assert ISSUE_FAST not in model.row_review(0).codes          # 12 CPS < 17
     set_active_readability(ReadabilityLimits(max_chars_per_line=20, warn_cps=11.0))
     assert wrap_subtitle_text(text) == "uno due tre quattro\ncinque sei sette"
     assert wrap_subtitle_text(text, max_chars=42) == text     # argomento esplicito
-    assert issue_word([], cps=12.0) == ("veloce", "warn")
+    assert ISSUE_FAST in model.row_review(0).codes              # 12 CPS > 11
     assert "quattro\ncinque" in subtitles_to_srt([Subtitle(0.0, 3.0, text)])
     assert active_readability().max_chars_per_line == 20
 

@@ -94,27 +94,51 @@ def test_toolbar_detach_keeps_wiring(app):
     assert not ws.inspector.isHidden()
 
 
-# ── Parole d'avviso ──────────────────────────────────────────────────────────
+# ── Segni degli avvisi: uno per famiglia ─────────────────────────────────────
 
-@pytest.mark.parametrize("code,word,token", [
-    (stm.ISSUE_EMPTY, "vuoto", "err"),
-    (stm.ISSUE_OVERLAP, "sovrapposto", "err"),
-    (stm.ISSUE_TOO_FAST, "troppo veloce", "err"),
-    (stm.ISSUE_TOO_SHORT, "troppo breve", "warn"),
-    (stm.ISSUE_END_BEFORE_START, "tempi errati", "err"),
-])
-def test_issue_word_for_each_code(code, word, token):
-    from ui.subtitle_timeline import issue_word
-    assert issue_word([code]) == (word, token)
+def test_family_marks_one_per_family():
+    from ui.subtitle_timeline import family_marks
+    R = stm.RowReview
+    assert family_marks(R(codes=(stm.ISSUE_TOO_FAST,), reading="err")) == [
+        (stm.FAMILY_READING, "err")]
+    assert family_marks(R(misspelled=("cittadinno",), uncertain=("colorato",))) == [
+        (stm.FAMILY_SPELLING, "warn"), (stm.FAMILY_LISTEN, "dim")]
+    assert family_marks(R(codes=(stm.ISSUE_FAST,), reading="warn",
+                          misspelled=("x",))) == [
+        (stm.FAMILY_READING, "warn"), (stm.FAMILY_SPELLING, "warn")]
+    assert family_marks(R()) == []
 
 
-def test_issue_word_priority_and_fast_warning():
-    from core.constants import MAX_CPS, WARN_CPS
-    from ui.subtitle_timeline import issue_word
-    assert issue_word([stm.ISSUE_TOO_SHORT, stm.ISSUE_EMPTY])[0] == "vuoto"
-    assert issue_word([], cps=(WARN_CPS + MAX_CPS) / 2) == ("veloce", "warn")
-    assert issue_word([], cps=5.0) is None
-    assert issue_word([]) is None
+def test_table_tooltip_lists_every_family(app):
+    from PySide6.QtCore import Qt
+    from core import spelling
+    spelling.SPELLER._cache.clear()
+    m = stm.SubtitleTableModel([Subtitle(0, 0.5, "il cittadinno arriva adesso")])
+    tip = m.data(m.index(0, stm.COL_TEXT), Qt.ToolTipRole)
+    assert "Troppo veloce" in tip and "Ortografia: «cittadinno»" in tip
+
+
+def test_text_cell_paints_a_dot_per_family(app):
+    """Riga troppo veloce e con un refuso: un pallino rosso e uno giallo a destra."""
+    from PySide6.QtGui import QImage, QPainter
+    from PySide6.QtWidgets import QStyleOptionViewItem
+    from core import spelling
+    from ui import theme
+    from ui.subtitle_timeline import SubtitleTimeline
+    spelling.SPELLER._cache.clear()
+    tl = SubtitleTimeline()
+    tl.load_subtitles([Subtitle(0, 0.5, "il cittadinno arriva adesso")])
+    image = QImage(600, 34, QImage.Format_ARGB32)
+    image.fill(theme.qcolor("bg"))
+    painter = QPainter(image)
+    opt = QStyleOptionViewItem()
+    opt.rect = image.rect()
+    tl.view.itemDelegate().paint(painter, opt, tl.model.index(0, stm.COL_TEXT))
+    painter.end()
+    right = {image.pixelColor(x, y).rgb() for x in range(540, 600) for y in range(34)}
+    assert theme.qcolor("err").rgb() in right
+    assert theme.qcolor("warn").rgb() in right
+    tl.deleteLater()
 
 
 def test_table_delegate_paints_all_rows(app):

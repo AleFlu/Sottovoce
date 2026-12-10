@@ -15,29 +15,12 @@ from core.spelling import SPELLER, Span, uncertain_spans
 from core.subtitle_model import Subtitle
 from ui import theme
 
-# Parola a destra della cella Testo quando la riga non ha problemi più gravi
-HINT_SPELLING = ("ortografia", "warn")
-HINT_UNCERTAIN = ("incerto", "dim")
-
-
 def marks_for(text: str, sub: Optional[Subtitle]) -> Tuple[List[Span], Tuple[Span, ...]]:
     """(parole incerte, parole sconosciute) del testo, per il sottotitolo ``sub``."""
     if sub is None:
         return [], ()
     return (uncertain_spans(text, sub.uncertain, sub.asr_text),
             SPELLER.misspelled_spans(text, sub.asr_text))
-
-
-def hint_word(sub: Optional[Subtitle]) -> Optional[tuple]:
-    """("ortografia"|"incerto", token colore) per la riga, None se non c'è nulla."""
-    if sub is None:
-        return None
-    uncertain, wrong = marks_for(sub.text, sub)
-    if wrong:
-        return HINT_SPELLING
-    if uncertain:
-        return HINT_UNCERTAIN
-    return None
 
 
 def uncertain_fill() -> QColor:

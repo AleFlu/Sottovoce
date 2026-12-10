@@ -314,6 +314,19 @@ class SubtitleTableModel(QAbstractTableModel):
             misspelled=words(SPELLER.misspelled_spans(sub.text, sub.asr_text)),
             uncertain=words(uncertain_spans(sub.text, sub.uncertain, sub.asr_text)))
 
+    def review_lines(self, row: int) -> List[str]:
+        """Tutti gli avvisi della riga in parole, famiglia per famiglia (tooltip della tabella)."""
+        if not (0 <= row < len(self._subs)):
+            return []
+        sub = self._subs[row]
+        review = self.row_review(row)
+        lines = [self._issue_message(c, sub) for c in review.codes]
+        if review.misspelled:
+            lines.append("Ortografia: " + ", ".join(f"«{w}»" for w in review.misspelled))
+        if review.uncertain:
+            lines.append("Da riascoltare: " + ", ".join(f"«{w}»" for w in review.uncertain))
+        return lines
+
     def family_rows(self, family: str) -> List[int]:
         """Righe che hanno un avviso della famiglia ``family``."""
         return [r for r in range(len(self._subs)) if family in self.row_review(r).families]
@@ -327,6 +340,9 @@ class SubtitleTableModel(QAbstractTableModel):
         if code == ISSUE_TOO_FAST:
             cps = len(sub.text.strip()) / sub.duration
             return f"Troppo veloce ({cps:.1f} CPS, max {active_readability().max_cps:g})"
+        if code == ISSUE_FAST:
+            cps = len(sub.text.strip()) / sub.duration
+            return f"Veloce ({cps:.1f} CPS, consigliato {active_readability().warn_cps:g})"
         if code == ISSUE_OVERLAP:
             return "Overlap con il sottotitolo successivo"
         return "Testo vuoto"
@@ -441,9 +457,9 @@ class SubtitleTableModel(QAbstractTableModel):
                 return self._brush("row_warning_bg")
 
         if role == Qt.ToolTipRole:
-            issues = self.row_issues(row)
-            if issues:
-                return "\n".join(f"• {i}" for i in issues)
+            lines = self.review_lines(row)
+            if lines:
+                return "\n".join(f"• {line}" for line in lines)
 
         return None
 

@@ -39,9 +39,8 @@ from core import timing_edit
 from core.subtitle_model import Subtitle
 from core.subtitle_table_model import (
     SubtitleTableModel, COL_INDEX, COL_START, COL_END, COL_DUR, COL_CPS, COL_TEXT, COL_SOURCE,
-    ISSUE_EMPTY, ISSUE_END_BEFORE_START, ISSUE_OVERLAP, ISSUE_TOO_FAST, ISSUE_TOO_SHORT,
+    FAMILIES, FAMILY_LISTEN, FAMILY_READING, FAMILY_SPELLING, RowReview,
 )
-from core.transcription_config import active_readability
 from core.undo_commands import (
     EditFieldCommand, DeleteSubtitleCommand, InsertSubtitleCommand, MergeWithNextCommand,
     MoveSubtitleCommand, RenameSpeakerCommand, ReplaceAllCommand, SetSpeakersCommand,
@@ -51,7 +50,7 @@ from core.audio_player import AudioPlayer
 from core.spelling import SPELLER
 
 from ui.inspector_widget import InspectorWidget
-from ui.review_marks import hint_word, marks_for, paint_wavy, uncertain_fill, visible_spans
+from ui.review_marks import marks_for, paint_wavy, uncertain_fill, visible_spans
 from ui.find_replace_dialog import FindReplaceDialog
 from ui.transport_bar import step_rate
 from ui.widgets import focus_owns_key, forward_key, protect_extension_buttons
@@ -110,33 +109,19 @@ def theme_color_provider(name: str) -> Optional[QColor]:
 logger = logging.getLogger(__name__)
 
 
-# ── Parole d'avviso della cella Testo ─────────────────────────────────────────
-# codice problema del modello → (parola breve, token colore). Il rosso è anche il
-# colore del CPS oltre il massimo; il giallo segnala gli avvisi.
-_ISSUE_WORDS = {
-    ISSUE_EMPTY:            ("vuoto", "err"),
-    ISSUE_END_BEFORE_START: ("tempi errati", "err"),
-    ISSUE_OVERLAP:          ("sovrapposto", "err"),
-    ISSUE_TOO_FAST:         ("troppo veloce", "err"),
-    ISSUE_TOO_SHORT:        ("troppo breve", "warn"),
-}
-# Ordine di precedenza quando una riga ha più problemi (ne compare uno solo)
-_ISSUE_PRIORITY = (ISSUE_EMPTY, ISSUE_END_BEFORE_START, ISSUE_OVERLAP,
-                   ISSUE_TOO_FAST, ISSUE_TOO_SHORT)
+# ── Segni degli avvisi nella cella Testo: un pallino per famiglia ─────────────
+# Posti fissi a destra (lettura, ortografia, riascolto): il testo non salta quando un
+# avviso compare o sparisce. Lettura nel colore della gravità, ortografia `warn`,
+# parole incerte `dim` (come la loro evidenziazione nel testo).
+_MARK_D = 6          # diametro del pallino
+_MARK_GAP = 4        # spazio fra i pallini
+_MARKS_W = len(FAMILIES) * _MARK_D + (len(FAMILIES) - 1) * _MARK_GAP
 
 
-def issue_word(codes, cps: Optional[float] = None) -> Optional[tuple]:
-    """
-    Parola breve (e token colore) per i problemi di una riga, ricavata dai codici di
-    `SubtitleTableModel.row_issue_codes`. Senza codici, un CPS sopra la soglia di
-    avviso ma sotto il massimo dà "veloce". None se la riga è a posto.
-    """
-    for code in _ISSUE_PRIORITY:
-        if code in codes:
-            return _ISSUE_WORDS[code]
-    if cps is not None and cps > active_readability().warn_cps:
-        return ("veloce", "warn")
-    return None
+def family_marks(review: RowReview) -> list:
+    """(famiglia, token colore) per le famiglie presenti nella riga, nell'ordine di FAMILIES."""
+    tokens = {FAMILY_READING: review.reading, FAMILY_SPELLING: "warn", FAMILY_LISTEN: "dim"}
+    return [(f, tokens[f]) for f in review.families]
 
 
 # ── Suggerimenti di scorciatoia (mono, a destra del testo) ────────────────────
@@ -385,14 +370,12 @@ class _TableDelegate(QStyledItemDelegate):
 
     def _paint_text_cell(self, painter, inner, index, text, selected):
         model = index.model()
-        word = None
+        marks: list = []
         sub = None
         try:
             sub = model.subtitle_at(index.row())
-            cps = (len(sub.text.strip()) / sub.duration
-                   if sub is not None and sub.duration > 0 and sub.text.strip() else None)
-            word = issue_word(model.row_issue_codes(index.row()), cps) or hint_word(sub)
-        except AttributeError:   # modello diverso da SubtitleTableModel: nessuna parola
+            marks = family_marks(model.row_review(index.row()))
+        except AttributeError:   # modello diverso da SubtitleTableModel: nessun segno
             pass
 
         tag = ""
@@ -408,13 +391,19 @@ class _TableDelegate(QStyledItemDelegate):
             painter.drawText(inner, Qt.AlignLeft | Qt.AlignVCenter, tag)
             inner = inner.adjusted(tag_w + 8, 0, 0, 0)
 
-        text_w = inner.width()
-        if word is not None:
-            painter.setFont(self._small)
-            word_w = painter.fontMetrics().horizontalAdvance(word[0])
-            painter.setPen(theme.qcolor(word[1]))
-            painter.drawText(inner, Qt.AlignRight | Qt.AlignVCenter, word[0])
-            text_w = max(0, inner.width() - word_w - 8)
+        # posti dei pallini sempre riservati: il testo non cambia larghezza
+        text_w = max(0, inner.width() - _MARKS_W - 8)
+        if marks:
+            slot = {f: i for i, f in enumerate(FAMILIES)}
+            x0 = inner.right() - _MARKS_W + 1
+            y = inner.y() + (inner.height() - _MARK_D) / 2
+            painter.setRenderHint(QPainter.Antialiasing, True)
+            painter.setPen(Qt.NoPen)
+            for family, token in marks:
+                painter.setBrush(theme.qcolor(token))
+                x = x0 + slot[family] * (_MARK_D + _MARK_GAP)
+                painter.drawEllipse(QRectF(x, y, _MARK_D, _MARK_D))
+            painter.setRenderHint(QPainter.Antialiasing, False)
 
         painter.setFont(self._ui)
         flat = text.replace("\n", " ")

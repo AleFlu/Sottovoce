@@ -277,13 +277,8 @@ def test_adding_a_word_clears_the_marks(app, no_user_words):
     assert not insp._issue_rows
 
 
-def test_table_shows_review_hint_and_paints(app, no_user_words):
-    from ui.review_marks import hint_word
+def test_table_shows_review_marks_and_paints(app, no_user_words):
     from ui.subtitle_timeline import SubtitleTimeline
-    assert hint_word(Subtitle(0, 2, "il cittadinno")) == ("ortografia", "warn")
-    assert hint_word(Subtitle(0, 2, "così colorato", asr_text="così colorato",
-                              uncertain=("colorato",))) == ("incerto", "dim")
-    assert hint_word(Subtitle(0, 2, "tutto bene", asr_text="tutto bene")) is None
     tl = SubtitleTimeline()
     tl.load_subtitles([Subtitle(0, 2, "così colorato", asr_text="così colorato",
                                 uncertain=("colorato",)), Subtitle(2, 4, "il cittadinno")])
