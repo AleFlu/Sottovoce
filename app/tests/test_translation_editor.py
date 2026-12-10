@@ -158,6 +158,7 @@ def test_translate_imported_srt_asks_source_language(project, monkeypatch):
     assert tl.undo_stack.count() == 1                       # un solo passo di annullamento
     assert (pw.project.source_language, pw.project.target_language) == ("en", "it")
     assert tl.project_info_label.text().endswith("en → it")
+    assert tl.inspector.source_title.text() == "Originale · inglese"
     assert pw.is_editor_current()                          # si torna all'editor
     tl.undo_stack.undo()
     assert [s.text for s in tl.get_subtitles()] == ["Hi.", "Bye."]

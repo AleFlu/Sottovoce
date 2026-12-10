@@ -99,6 +99,11 @@ class IssueFilterBar(QWidget):
 
     # ---- API ----
 
+    def focus_chain(self) -> list:
+        """Pulsanti nell'ordine di Tab: i quattro filtri, poi ‹ ›."""
+        return [self.btn_all, self.btn_reading, self.btn_spelling, self.btn_listen,
+                self.btn_prev, self.btn_next]
+
     def current_filter(self) -> str:
         btn = self._group.checkedButton()
         return self._family_of.get(btn, "") if btn is not None else ""

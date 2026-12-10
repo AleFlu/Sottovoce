@@ -125,3 +125,12 @@ def test_reload_resets_the_filter(timeline):
     QApplication.processEvents()
     assert timeline.issue_bar.btn_all.isChecked()
     assert not any(timeline.view.isRowHidden(r) for r in range(5))
+
+
+def test_filter_bar_is_in_the_tab_order_before_the_table(timeline):
+    chain = timeline.focus_chain()
+    bar = timeline.issue_bar
+    i_view = chain.index(timeline.view)
+    for btn in (bar.btn_all, bar.btn_reading, bar.btn_spelling, bar.btn_listen,
+                bar.btn_prev, bar.btn_next):
+        assert chain.index(btn) < i_view

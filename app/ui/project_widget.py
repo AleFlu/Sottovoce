@@ -759,6 +759,8 @@ class ProjectWidget(QWidget):
         tradotto, "en → it" (solo finché c'è un originale: annullata la traduzione sparisce)."""
         subs = self.workspace.get_subtitles() or self.project.subtitles
         translated = any(s.source_text for s in subs)
+        self.workspace.timeline.inspector.set_source_language(
+            self.project.source_language if translated else "")
         self.workspace.timeline.set_project_info(project_summary(
             self.project.subtitle_format, self.project.speakers_setting,
             self.project.source_language if translated else "",

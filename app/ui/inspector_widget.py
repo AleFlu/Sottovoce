@@ -24,6 +24,7 @@ from core.spelling import SPELLER
 from core.subtitle_layout import is_dialogue
 from core.subtitle_table_model import SubtitleTableModel
 from core.transcription_config import active_readability
+from core.translation import ITALIAN_LANGUAGE_NAMES
 from ui import icons, theme
 from ui.review_marks import ReviewHighlighter, marks_for
 import platform_support
@@ -47,10 +48,6 @@ def review_notes(sub) -> list:
         words = list(dict.fromkeys(sub.text[s:e] for s, e in uncertain))
         notes.append((f"Parole incerte, da riascoltare: {_quote(words)}", "dim"))
     return notes
-
-
-# Larghezza della colonna delle etichette Inizio / Fine / Durata (mockup)
-_LABEL_COL = 52
 
 
 class InspectorWidget(QWidget):
@@ -102,73 +99,123 @@ class InspectorWidget(QWidget):
         head_row.addWidget(self.counter_label)
         layout.addLayout(head_row)
 
-        # ---- Tempi: griglia etichetta (52 px) + campo ----
-        grid = QGridLayout()
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setHorizontalSpacing(10)
-        grid.setVerticalSpacing(8)
-        grid.setColumnMinimumWidth(0, _LABEL_COL)
-        grid.setColumnStretch(1, 1)
+        self._separators: list = []
 
-        start_lbl = QLabel("Inizio")
-        start_lbl.setObjectName("inspectorLabel")
-        grid.addWidget(start_lbl, 0, 0)
-        self.start_spin = QDoubleSpinBox()
-        self.start_spin.setAccessibleName("Inizio sottotitolo (secondi)")
-        start_lbl.setBuddy(self.start_spin)
-        self.start_spin.setRange(0.0, 360000.0)
-        self.start_spin.setDecimals(3)
-        self.start_spin.setSuffix(" s")
-        self.start_spin.setFixedHeight(28)
-        self.start_spin.setSingleStep(0.1)
-        self.start_spin.editingFinished.connect(self._on_start_changed)
-        grid.addWidget(self.start_spin, 0, 1)
+        # ---- Testo: etichetta + suggerimento ⌘↵, campo 14 px, contatori ----
+        text_box = QVBoxLayout()
+        text_box.setSpacing(6)
+        text_head = QHBoxLayout()
+        text_title = QLabel("Testo")
+        text_title.setObjectName("inspectorLabel")
+        text_head.addWidget(text_title)
+        text_head.addStretch(1)
+        # Conferma testo: Ctrl+Invio, oppure uscendo dal campo
+        commit_hint = QLabel(f"{platform_support.shortcut_label('Ctrl+Return')} per applicare")
+        commit_hint.setObjectName("inspectorLabel")
+        commit_hint.setToolTip("Applicato anche uscendo dal campo")
+        text_head.addWidget(commit_hint)
+        text_box.addLayout(text_head)
 
-        end_lbl = QLabel("Fine")
-        end_lbl.setObjectName("inspectorLabel")
-        grid.addWidget(end_lbl, 1, 0)
-        self.end_spin = QDoubleSpinBox()
-        self.end_spin.setAccessibleName("Fine sottotitolo (secondi)")
-        end_lbl.setBuddy(self.end_spin)
-        self.end_spin.setRange(0.0, 360000.0)
-        self.end_spin.setDecimals(3)
-        self.end_spin.setSuffix(" s")
-        self.end_spin.setFixedHeight(28)
-        self.end_spin.setSingleStep(0.1)
-        self.end_spin.editingFinished.connect(self._on_end_changed)
-        grid.addWidget(self.end_spin, 1, 1)
+        self.text_edit = QPlainTextEdit()
+        self.text_edit.setObjectName("inspectorText")
+        self.text_edit.setFixedHeight(max(92, fm.lineSpacing() * 4 + 24))
+        self.text_edit.setPlaceholderText("Testo del sottotitolo…")
+        self.text_edit.setAccessibleName("Testo del sottotitolo")
+        self.text_edit.setTabChangesFocus(True)   # Tab passa al controllo successivo
+        self.text_edit.textChanged.connect(self._on_text_changed_live)
+        # Uscendo dal campo il testo viene confermato (mai perso in silenzio)
+        self.text_edit.installEventFilter(self)
+        # Parole incerte evidenziate, errori di ortografia sottolineati; tasto destro su
+        # una parola sottolineata: correzioni e "Aggiungi al dizionario"
+        self._highlighter = ReviewHighlighter(self.text_edit.document())
+        self.text_edit.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.text_edit.customContextMenuRequested.connect(self._on_text_menu)
+        text_box.addWidget(self.text_edit)
 
+        # Stats testo
+        stats_row = QHBoxLayout()
+        self.char_count_label = QLabel("0 caratteri")
+        self.char_count_label.setObjectName("inspectorStat")
+        stats_row.addWidget(self.char_count_label)
+        stats_row.addStretch(1)
+        self.cps_label = QLabel("— CPS")
+        self.cps_label.setObjectName("inspectorStat")
+        stats_row.addWidget(self.cps_label)
+        text_box.addLayout(stats_row)
+        layout.addLayout(text_box)
+
+        # ---- Avvisi: subito sotto il testo, che è quello che si corregge ----
+        self._diag_sep = self._separator(layout)
+        diag_title = QLabel("Avvisi")
+        diag_title.setObjectName("inspectorLabel")
+        layout.addWidget(diag_title)
+
+        self._issues_box = QVBoxLayout()   # una riga (icona + testo) per problema
+        self._issues_box.setSpacing(6)
+        layout.addLayout(self._issues_box)
+        self.issues_label = QLabel("—")    # stato senza problemi / nessuna selezione
+        self.issues_label.setWordWrap(True)
+        self.issues_label.setObjectName("muted")
+        layout.addWidget(self.issues_label)
+        self._issue_rows: list = []
+
+        # ---- Originale (solo sottotitoli tradotti): da leggere e copiare, non si modifica ----
+        self._source_lang = ""
+        self._source_sep = self._separator(layout)
+        self.source_title = QLabel("Originale")
+        self.source_title.setObjectName("inspectorLabel")
+        layout.addWidget(self.source_title)
+        self.source_label = QLabel("")
+        self.source_label.setObjectName("inspectorSource")
+        self.source_label.setWordWrap(True)
+        self.source_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.source_label.setAccessibleName("Testo originale")
+        layout.addWidget(self.source_label)
+        self._source_widgets = (self._source_sep, self.source_title, self.source_label)
+
+        # ---- Tempi: Inizio e Fine sulla stessa riga, poi durata e spostamenti ----
+        self._separator(layout)
+        times_title = QLabel("Tempi")
+        times_title.setObjectName("inspectorLabel")
+        layout.addWidget(times_title)
+        times_row = QHBoxLayout()
+        times_row.setContentsMargins(0, 0, 0, 0)
+        times_row.setSpacing(6)
+
+        def time_spin(label: str, accessible: str, slot) -> QDoubleSpinBox:
+            lbl = QLabel(label)
+            lbl.setObjectName("inspectorLabel")
+            spin = QDoubleSpinBox()
+            spin.setAccessibleName(accessible)
+            lbl.setBuddy(spin)
+            spin.setRange(0.0, 360000.0)
+            spin.setDecimals(3)
+            spin.setSuffix(" s")
+            spin.setFixedHeight(28)
+            spin.setSingleStep(0.1)
+            # due campi su una riga: larghi quanto un tempo normale, non quanto il massimo
+            # (360000,000 s allargava il pannello e tagliava il testo a destra)
+            spin.setMinimumWidth(
+                QFontMetrics(self._mono_font(13)).horizontalAdvance("0000,000 s") + 24)
+            spin.editingFinished.connect(slot)
+            times_row.addWidget(lbl)
+            times_row.addWidget(spin, 1)
+            return spin
+
+        self.start_spin = time_spin("Inizio", "Inizio sottotitolo (secondi)",
+                                    self._on_start_changed)
+        times_row.addSpacing(4)
+        self.end_spin = time_spin("Fine", "Fine sottotitolo (secondi)", self._on_end_changed)
+        layout.addLayout(times_row)
+
+        dur_row = QHBoxLayout()
         dur_title = QLabel("Durata")
         dur_title.setObjectName("inspectorLabel")
-        grid.addWidget(dur_title, 2, 0)
+        dur_row.addWidget(dur_title)
         self.dur_label = QLabel("—")
         self.dur_label.setObjectName("inspectorValue")
-        grid.addWidget(self.dur_label, 2, 1)
-
-        # Chi parla: una voce (due menu per un dialogo, una voce per riga) + nome
-        who_lbl = QLabel("Chi parla")
-        who_lbl.setObjectName("inspectorLabel")
-        grid.addWidget(who_lbl, 3, 0)
-        who_row = QHBoxLayout()
-        who_row.setContentsMargins(0, 0, 0, 0)
-        who_row.setSpacing(6)
-        self.speaker_combos = []
-        for k in range(2):
-            combo = QComboBox()
-            combo.setAccessibleName("Chi parla" if k == 0 else "Chi parla nella seconda riga")
-            combo.setFixedHeight(28)
-            combo.activated.connect(self._on_speaker_chosen)
-            who_row.addWidget(combo, 1)
-            self.speaker_combos.append(combo)
-        who_lbl.setBuddy(self.speaker_combos[0])
-        self.rename_btn = QPushButton("Nome…")
-        self.rename_btn.setObjectName("inspectorShift")
-        self.rename_btn.setToolTip("Dai un nome a questa persona (vale per tutti i sottotitoli)")
-        self.rename_btn.setAccessibleName("Dai un nome alla persona")
-        self.rename_btn.clicked.connect(self._on_rename)
-        who_row.addWidget(self.rename_btn)
-        grid.addLayout(who_row, 3, 1)
-        layout.addLayout(grid)
+        dur_row.addWidget(self.dur_label, 1)
+        layout.addLayout(dur_row)
 
         # ---- Sposta inizio e fine: 4 colonne, ordine −100 −10 +10 +100 ----
         shift_box = QVBoxLayout()
@@ -196,70 +243,34 @@ class InspectorWidget(QWidget):
         shift_box.addLayout(shift_grid)
         layout.addLayout(shift_box)
 
-        # ---- Testo: etichetta + suggerimento ⌘↵, campo 14 px, contatori ----
-        text_box = QVBoxLayout()
-        text_box.setSpacing(6)
-        text_head = QHBoxLayout()
-        text_title = QLabel("Testo")
-        text_title.setObjectName("inspectorLabel")
-        text_head.addWidget(text_title)
-        text_head.addStretch(1)
-        # Conferma testo: Ctrl+Invio, oppure uscendo dal campo
-        commit_hint = QLabel(f"{platform_support.shortcut_label('Ctrl+Return')} per applicare")
-        commit_hint.setObjectName("inspectorLabel")
-        commit_hint.setToolTip("Applicato anche uscendo dal campo")
-        text_head.addWidget(commit_hint)
-        text_box.addLayout(text_head)
-
-        self.text_edit = QPlainTextEdit()
-        self.text_edit.setObjectName("inspectorText")
-        self.text_edit.setFixedHeight(max(92, fm.lineSpacing() * 4 + 24))   # ~92 px: Diagnostica resta in vista
-        self.text_edit.setPlaceholderText("Testo del sottotitolo…")
-        self.text_edit.setAccessibleName("Testo del sottotitolo")
-        self.text_edit.setTabChangesFocus(True)   # Tab passa al controllo successivo
-        self.text_edit.textChanged.connect(self._on_text_changed_live)
-        # Uscendo dal campo il testo viene confermato (mai perso in silenzio)
-        self.text_edit.installEventFilter(self)
-        # Parole incerte evidenziate, errori di ortografia sottolineati; tasto destro su
-        # una parola sottolineata: correzioni e "Aggiungi al dizionario"
-        self._highlighter = ReviewHighlighter(self.text_edit.document())
-        self.text_edit.setContextMenuPolicy(Qt.CustomContextMenu)
-        self.text_edit.customContextMenuRequested.connect(self._on_text_menu)
-        text_box.addWidget(self.text_edit)
-
-        # Stats testo
-        stats_row = QHBoxLayout()
-        self.char_count_label = QLabel("0 caratteri")
-        self.char_count_label.setObjectName("inspectorStat")
-        stats_row.addWidget(self.char_count_label)
-        stats_row.addStretch(1)
-        self.cps_label = QLabel("— CPS")
-        self.cps_label.setObjectName("inspectorStat")
-        stats_row.addWidget(self.cps_label)
-        text_box.addLayout(stats_row)
-        layout.addLayout(text_box)
-
-        # ---- Diagnostica: linea sopra, icona + testo nel colore della gravità ----
-        self._diag_sep = QFrame()
-        self._diag_sep.setFrameShape(QFrame.NoFrame)
-        self._diag_sep.setFixedHeight(1)
-        layout.addWidget(self._diag_sep)
-        diag_title = QLabel("Diagnostica")
-        diag_title.setObjectName("inspectorLabel")
-        layout.addWidget(diag_title)
-
-        self._issues_box = QVBoxLayout()   # una riga (icona + testo) per problema
-        self._issues_box.setSpacing(6)
-        layout.addLayout(self._issues_box)
-        self.issues_label = QLabel("—")    # stato senza problemi / nessuna selezione
-        self.issues_label.setWordWrap(True)
-        self.issues_label.setObjectName("muted")
-        layout.addWidget(self.issues_label)
-        self._issue_rows: list = []
+        # ---- Chi parla: una voce (due menu per un dialogo, una voce per riga) + nome ----
+        self._separator(layout)
+        who_lbl = QLabel("Chi parla")
+        who_lbl.setObjectName("inspectorLabel")
+        layout.addWidget(who_lbl)
+        who_row = QHBoxLayout()
+        who_row.setContentsMargins(0, 0, 0, 0)
+        who_row.setSpacing(6)
+        self.speaker_combos = []
+        for k in range(2):
+            combo = QComboBox()
+            combo.setAccessibleName("Chi parla" if k == 0 else "Chi parla nella seconda riga")
+            combo.setFixedHeight(28)
+            combo.activated.connect(self._on_speaker_chosen)
+            who_row.addWidget(combo, 1)
+            self.speaker_combos.append(combo)
+        who_lbl.setBuddy(self.speaker_combos[0])
+        self.rename_btn = QPushButton("Nome…")
+        self.rename_btn.setObjectName("inspectorShift")
+        self.rename_btn.setToolTip("Dai un nome a questa persona (vale per tutti i sottotitoli)")
+        self.rename_btn.setAccessibleName("Dai un nome alla persona")
+        self.rename_btn.clicked.connect(self._on_rename)
+        who_row.addWidget(self.rename_btn)
+        layout.addLayout(who_row)
 
         layout.addStretch(1)
 
-        # Ordine di tab: Inizio → Fine → spostamenti → Testo
+        # Ordine di tab: dall'alto in basso (vedi focus_chain)
         chain = self.focus_chain()
         for a, b in zip(chain, chain[1:]):
             QWidget.setTabOrder(a, b)
@@ -273,9 +284,25 @@ class InspectorWidget(QWidget):
         SPELLER.notifier.changed.connect(self._update_issues)
 
     def focus_chain(self) -> list:
-        """Campi nell'ordine di Tab: Inizio → Fine → chi parla → spostamenti → Testo."""
-        return [self.start_spin, self.end_spin, *self.speaker_combos, self.rename_btn,
-                *self._shift_buttons, self.text_edit]
+        """Campi nell'ordine di Tab, come sullo schermo: Testo → Inizio → Fine →
+        spostamenti → chi parla → Nome…"""
+        return [self.text_edit, self.start_spin, self.end_spin, *self._shift_buttons,
+                *self.speaker_combos, self.rename_btn]
+
+    def _separator(self, layout) -> QFrame:
+        """Linea sottile fra due blocchi (colore `line`, vedi _apply_palette)."""
+        sep = QFrame()
+        sep.setFrameShape(QFrame.NoFrame)
+        sep.setFixedHeight(1)
+        layout.addWidget(sep)
+        self._separators.append(sep)
+        return sep
+
+    def set_source_language(self, code: str) -> None:
+        """Lingua dell'originale nel titolo ("Originale · inglese"); "" = non nota."""
+        self._source_lang = code or ""
+        name = ITALIAN_LANGUAGE_NAMES.get(self._source_lang, self._source_lang)
+        self.source_title.setText(f"Originale · {name}" if name else "Originale")
 
     # ---- Tema ----
     @staticmethod
@@ -303,8 +330,10 @@ class InspectorWidget(QWidget):
             f"QPushButton#inspectorShift {{ font-family: {mono}; font-size: 12px; padding: 0 4px;"
             f" color: {c('text')}; }}"
             f"QPlainTextEdit#inspectorText {{ font-size: 14px; padding: 8px 10px; }}"
+            f"QLabel#inspectorSource {{ color: {c('dim')}; font-size: 13px; }}"
         )
-        self._diag_sep.setStyleSheet(f"background-color: {c('line')}; border: none;")
+        for sep in self._separators:
+            sep.setStyleSheet(f"background-color: {c('line')}; border: none;")
 
     def _on_theme_changed(self, _name=None):
         self._apply_palette()
@@ -366,6 +395,7 @@ class InspectorWidget(QWidget):
             self._clear_issue_rows()
             self.issues_label.setText("—")
             self.issues_label.setVisible(True)
+            self._show_source("")
             return
 
         sub = self._model.subtitle_at(self._current_row)
@@ -391,9 +421,16 @@ class InspectorWidget(QWidget):
         self._updating = False
 
         self.dur_label.setText(f"{sub.duration:.2f} s")
+        self._show_source(sub.source_text)
         self._refresh_speakers(sub)
         self._update_text_stats(sub.text, sub.duration)
         self._update_issues()
+
+    def _show_source(self, text: str) -> None:
+        """Originale del sottotitolo tradotto; senza originale la sezione sparisce."""
+        self.source_label.setText(text or "")
+        for w in self._source_widgets:
+            w.setVisible(bool(text))
 
     # ---- Chi parla ----
     def _speaker_choices(self, sub) -> list:

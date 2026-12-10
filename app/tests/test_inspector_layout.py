@@ -1,0 +1,106 @@
+"""
+test_inspector_layout.py — Inspector riorganizzato: testo in alto, avvisi, originale (solo
+per i sottotitoli tradotti), tempi, chi parla.
+"""
+
+from __future__ import annotations
+
+import sys
+
+import pytest
+from PySide6.QtCore import QPoint
+from PySide6.QtWidgets import QApplication
+
+from core import spelling
+from core.subtitle_model import Subtitle
+from core.subtitle_table_model import SubtitleTableModel
+
+
+@pytest.fixture
+def app():
+    return QApplication.instance() or QApplication(sys.argv)
+
+
+@pytest.fixture(autouse=True)
+def no_user_words(monkeypatch):
+    monkeypatch.setattr(spelling.SPELLER, "_user", set())
+    spelling.SPELLER._cache.clear()
+    yield
+    spelling.SPELLER._cache.clear()
+
+
+def _inspector(subs):
+    from ui.inspector_widget import InspectorWidget
+    model = SubtitleTableModel(list(subs))
+    insp = InspectorWidget()
+    insp.bind_model(model)
+    insp.resize(340, 900)
+    insp.show()
+    insp.show_row(0)
+    QApplication.processEvents()
+    return insp, model
+
+
+def _y(insp, w) -> int:
+    return w.mapTo(insp, QPoint(0, 0)).y()
+
+
+def test_text_comes_before_times(app):
+    insp, _ = _inspector([Subtitle(0, 2, "Ciao a tutti.")])
+    assert _y(insp, insp.text_edit) < _y(insp, insp.start_spin) < _y(insp, insp.speaker_combos[0])
+    insp.deleteLater()
+
+
+def test_start_and_end_share_a_row(app):
+    insp, _ = _inspector([Subtitle(0, 2, "Ciao a tutti.")])
+    assert _y(insp, insp.start_spin) == _y(insp, insp.end_spin)
+    insp.deleteLater()
+
+
+def test_original_shown_only_for_translated(app):
+    insp, _ = _inspector([Subtitle(0, 2, "Ciao a tutti.", source_text="Hello everyone."),
+                          Subtitle(2, 4, "Scritto a mano.")])
+    assert insp.source_label.isVisible()
+    assert insp.source_label.text() == "Hello everyone."
+    insp.show_row(1)
+    QApplication.processEvents()
+    assert not insp.source_label.isVisible()
+    assert not insp.source_title.isVisible()
+    insp.deleteLater()
+
+
+def test_original_title_names_the_language(app):
+    insp, _ = _inspector([Subtitle(0, 2, "Ciao.", source_text="Hello.")])
+    assert insp.source_title.text() == "Originale"
+    insp.set_source_language("en")
+    assert insp.source_title.text() == "Originale · inglese"
+    insp.set_source_language("")
+    assert insp.source_title.text() == "Originale"
+    insp.deleteLater()
+
+
+def test_original_text_can_be_selected(app):
+    from PySide6.QtCore import Qt
+    insp, _ = _inspector([Subtitle(0, 2, "Ciao.", source_text="Hello.")])
+    assert insp.source_label.textInteractionFlags() & Qt.TextSelectableByMouse
+    assert insp.source_label.wordWrap()
+    insp.deleteLater()
+
+
+def test_focus_chain_starts_with_text(app):
+    insp, _ = _inspector([Subtitle(0, 2, "Ciao.")])
+    chain = insp.focus_chain()
+    assert chain[0] is insp.text_edit
+    assert chain[1:3] == [insp.start_spin, insp.end_spin]
+    assert chain[-1] is insp.rename_btn
+    insp.deleteLater()
+
+
+def test_inspector_fits_its_usual_width(app):
+    """Inizio e Fine sulla stessa riga non allargano il pannello (niente testo tagliato)."""
+    from PySide6.QtWidgets import QScrollArea
+    insp, _ = _inspector([Subtitle(0, 2, "Ciao.", source_text="Hello.")])
+    from ui.workspace import INSPECTOR_WIDTH
+    scroll = insp.findChild(QScrollArea)
+    assert scroll.widget().minimumSizeHint().width() <= INSPECTOR_WIDTH - 16   # barra a lato
+    insp.deleteLater()

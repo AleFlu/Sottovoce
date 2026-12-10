@@ -850,7 +850,7 @@ class SubtitleTimeline(QWidget):
         tb = self._toolbar
         chain = [tb.widgetForAction(self.act_undo), tb.widgetForAction(self.act_redo),
                  *self._tb_buttons, self._insp_btn, self._source_btn, self._search_box,
-                 self._export_btn, self._export_arrow, self.view]
+                 self._export_btn, self._export_arrow, *self.issue_bar.focus_chain(), self.view]
         chain += self.inspector.focus_chain()
         return [w for w in chain if w is not None]
 
