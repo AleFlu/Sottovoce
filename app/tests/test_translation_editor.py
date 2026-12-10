@@ -268,3 +268,51 @@ def test_failed_translation_from_the_editor_is_said_in_a_window(project, monkeyp
     project.run_all()
     assert project.pw.is_editor_current()
     assert shown and "memoria finita" in shown[0]
+
+
+# ── Scorrimento orizzontale della tabella ─────────────────────────────────────
+
+def _wide_table(timeline):
+    from PySide6.QtTest import QTest
+    timeline.resize(1000, 420)
+    timeline.show()
+    timeline.load_subtitles([translated(Subtitle(0, 1, "Hi, this is a very long line."),
+                                        "Ciao, questa è una riga molto lunga.")])
+    timeline.act_show_source.setChecked(True)
+    QTest.qWait(50)
+    return timeline.view
+
+
+def test_columns_fill_the_table_without_scrolling(timeline):
+    view = _wide_table(timeline)
+    assert view.horizontalScrollBar().maximum() == 0
+    h = view.horizontalHeader()
+    assert h.length() == view.viewport().width()          # nessun buco a destra
+
+
+def test_widened_text_column_scrolls_with_a_gesture(timeline):
+    """La traduzione allargata oltre la tabella si scorre col trackpad o con la rotella."""
+    from PySide6.QtCore import QPoint, QPointF, Qt
+    from PySide6.QtGui import QWheelEvent
+
+    from ui.subtitle_timeline import COL_TEXT
+
+    view = _wide_table(timeline)
+    view.horizontalHeader().resizeSection(COL_TEXT, 2000)
+    assert view.horizontalHeader().sectionSize(COL_TEXT) == 2000
+    QApplication.processEvents()                            # la barra si aggiorna dopo
+    bar = view.horizontalScrollBar()
+    assert bar.maximum() > 0
+    pos = QPointF(view.viewport().rect().center())
+    event = QWheelEvent(pos, view.viewport().mapToGlobal(pos), QPoint(-120, 0),
+                        QPoint(-240, 0), Qt.NoButton, Qt.NoModifier, Qt.NoScrollPhase,
+                        False)
+    QApplication.sendEvent(view.viewport(), event)
+    assert bar.value() > 0
+
+
+def test_text_and_original_share_the_space(timeline):
+    from ui.subtitle_timeline import COL_TEXT
+    view = _wide_table(timeline)
+    h = view.horizontalHeader()
+    assert abs(h.sectionSize(COL_TEXT) - h.sectionSize(COL_SOURCE)) <= 2

@@ -229,6 +229,23 @@ class _ToolbarFitter(QObject):
         return False
 
 
+class _ColumnBalancer(QObject):
+    """Quando la tabella cambia larghezza, Testo e Originale tornano a dividersi lo spazio
+    (vedi SubtitleTimeline.balance_text_columns). Solo la larghezza: la barra orizzontale
+    che compare (Windows) toglie altezza e non deve rimettere le colonne a metà."""
+
+    def __init__(self, timeline: "SubtitleTimeline"):
+        super().__init__(timeline)
+        self._timeline = timeline
+        self._width = -1
+
+    def eventFilter(self, obj, event):  # noqa: N802 (override Qt)
+        if event.type() in (QEvent.Resize, QEvent.Show) and obj.width() != self._width:
+            self._width = obj.width()
+            self._timeline.balance_text_columns()
+        return False
+
+
 class _SearchField(QLineEdit):
     """Campo di ricerca della toolbar: icona a sinistra e scorciatoia a destra (se vuoto)."""
 
@@ -492,6 +509,7 @@ class SubtitleTimeline(QWidget):
         self.view.setTabKeyNavigation(False)
         self.view.setWordWrap(False)
         self.view.setTextElideMode(Qt.ElideRight)
+        self.view.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
         # Righe da 34 px (mockup); almeno una riga di testo con font grandi / HiDPI
         line_h = self.view.fontMetrics().lineSpacing()
         self.view.verticalHeader().setDefaultSectionSize(max(_ROW_HEIGHT, line_h + 12))
@@ -523,8 +541,10 @@ class SubtitleTimeline(QWidget):
         h = self.view.horizontalHeader()
         for col in (COL_INDEX, COL_START, COL_END, COL_DUR, COL_CPS):
             h.setSectionResizeMode(col, QHeaderView.Interactive)
-        h.setSectionResizeMode(COL_TEXT, QHeaderView.Stretch)
-        h.setSectionResizeMode(COL_SOURCE, QHeaderView.Stretch)   # larga quanto il testo
+        # Testo e Originale si allargano a mano anche oltre la tabella (poi si scorre col
+        # trackpad o la rotella); l'ultima colonna visibile riempie lo spazio che resta
+        h.setSectionResizeMode(COL_TEXT, QHeaderView.Interactive)
+        h.setSectionResizeMode(COL_SOURCE, QHeaderView.Interactive)
         h.setStretchLastSection(True)
         h.setSectionsMovable(False)
         # allineamento e altezza anche dopo restoreState (lo stato salvato li include)
@@ -543,11 +563,34 @@ class SubtitleTimeline(QWidget):
             h.resizeSection(col, max(width, fm.horizontalAdvance(sample) + 24))
         self._restore_header_state()
 
+        # Testo e Originale a metà finché chi usa l'app non allarga a mano il Testo
+        self._text_dragged = False
+        h.sectionResized.connect(self._on_section_resized)
+        self._column_balancer = _ColumnBalancer(self)
+        self.view.viewport().installEventFilter(self._column_balancer)
+
         self._header_timer = QTimer(self)
         self._header_timer.setSingleShot(True)
         self._header_timer.setInterval(400)
         self._header_timer.timeout.connect(self._save_header_state)
         h.sectionResized.connect(self._schedule_header_save)
+
+    def _on_section_resized(self, col: int, _old: int, _new: int) -> None:
+        if col == COL_TEXT and QApplication.mouseButtons() & Qt.LeftButton:
+            self._text_dragged = True
+
+    def balance_text_columns(self) -> None:
+        """Con l'Originale visibile, Testo e Originale a metà dello spazio libero (l'ultima
+        colonna riempie da sé il resto). Non dopo che il Testo è stato allargato a mano:
+        oltre la tabella si scorre."""
+        if self._text_dragged or self.view.isColumnHidden(COL_SOURCE):
+            return
+        h = self.view.horizontalHeader()
+        fixed = sum(h.sectionSize(c) for c in range(h.count())
+                    if c not in (COL_TEXT, COL_SOURCE) and not h.isSectionHidden(c))
+        free = self.view.viewport().width() - fixed
+        if free > 2 * h.minimumSectionSize():
+            h.resizeSection(COL_TEXT, free // 2)
 
     def _schedule_header_save(self, *_a):
         self._header_timer.start()
@@ -1086,6 +1129,7 @@ class SubtitleTimeline(QWidget):
     def _sync_source_column(self) -> None:
         show = self.act_show_source.isVisible() and self.act_show_source.isChecked()
         self.view.setColumnHidden(COL_SOURCE, not show)
+        self.balance_text_columns()
 
     def _on_show_source_toggled(self, checked: bool) -> None:
         QSettings("VideoSRT", "v2").setValue(_SHOW_SOURCE_KEY, bool(checked))
