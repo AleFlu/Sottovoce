@@ -314,6 +314,9 @@ veloce, a testo identico. L'app impara la velocità vera e la usa per le stime.
   dizionario". Le parole del glossario della Home contano come giuste; una parola quasi uguale
   a un termine ("Uzul" con "Usul" nel glossario) è sottolineata anche se l'ha scritta Whisper,
   e il clic destro propone per primo il termine.
+- **Velocità**: il menu sotto il video va da 0,25× a 4×, e i pulsanti **−** e **+** accanto
+  scendono o salgono di un passo. In riproduzione anche **J** e **L** rallentano e accelerano;
+  **K** mette in pausa e torna a 1×.
 - **Timeline grande** (⌘⇧E): monitor sopra e forma d'onda a tutta larghezza.
 - **Schermo intero** del video con i sottotitoli: doppio clic sul monitor.
 - Tutto si fa anche da tastiera; le scorciatoie principali sono nel README. Entrando
@@ -374,6 +377,8 @@ flowchart LR
   un'immagine per parola, la parola detta in quel momento si accende). Un reel parte con la
   parola evidenziata, un film con il classico; lo stile si salva nel progetto.
 - Nei video verticali i sottotitoli stanno sopra i pulsanti dei social.
+- La grandezza del testo è in proporzione al lato corto del video, senza un minimo in pixel:
+  in un video a 144p il sottotitolo occupa la stessa parte dell'immagine che in Full HD.
 - **Codifica**: sul Mac l'encoder hardware (VideoToolbox) al bitrate della sorgente; se non va
   si prova libx264, poi gli altri. Un video **HDR** dell'iPhone resta HDR (HEVC a 10 bit, colori
   della sorgente copiati). L'audio si copia senza ricodificarlo quando possibile.
@@ -500,6 +505,7 @@ app/
 │   ├── translate_project.py      traduzione di un progetto intero
 │   ├── language_versions.py      esportare italiano, originale o bilingue
 │   ├── export_formats.py         la tabella dei formati
+│   ├── export_range.py           il taglio: sottotitoli del pezzo da esportare
 │   ├── srt_io.py, v2srt_io.py    lettura e scrittura dei file
 │   ├── burn_in.py                video con i sottotitoli impressi
 │   ├── subtitle_render.py        disegno dei sottotitoli (anteprima e video)
@@ -593,6 +599,9 @@ flowchart LR
   errori che restano (gergo, insulti, qualche frase forzata) dipendono dal modello da 4 miliardi
   di parametri; un modello più grande richiede più memoria.
 - **Traduzione su Windows e Mac Intel**: `llama-cpp-python` va installato a mano.
+- **Nomi nella traduzione**: i termini del glossario arrivano alla traduzione da tenere così
+  come sono. I nomi che Cerca nomi trova su un film inglese restano quindi quelli originali
+  (Gryffindor, Longbottom) e non quelli del doppiaggio italiano (Grifondoro, Paciock).
 - **Lingue**: la traduzione va solo verso l'italiano, da inglese, spagnolo, francese e tedesco.
 - **App non firmata**: il progetto è gratuito, quindi l'app non ha un certificato a pagamento.
   Con i comandi di installazione in una riga si apre senza avvisi; scaricata dal browser,

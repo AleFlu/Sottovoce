@@ -86,11 +86,13 @@ di traduzione (circa 5 GB). Si scaricano una volta sola.
 - Le parole su cui Whisper era incerto sono evidenziate; il correttore italiano sottolinea i refusi
 - Anteprima del video con i sottotitoli e forma d'onda da ingrandire, scorrere e trascinare
 - Si trascinano i bordi di un sottotitolo, lo si sposta, o si premono I / O sul cursore
+- Riproduzione da 0,25× a 4×, con i pulsanti − / + accanto al menu della velocità
 
 **Esporta**
 - SRT, WebVTT, TXT, ASS e il progetto `.v2srt` per continuare a lavorarci
 - **MP4 con i sottotitoli impressi** in quattro stili (classico, grande, contorno, parola
   evidenziata per i reel); i video HDR restano HDR
+- **Solo un pezzo**: due maniglie sulla barra sotto il video scelgono dove inizia e dove finisce
 
 ---
 
@@ -115,7 +117,7 @@ richiede 2–4 secondi a sottotitolo: durante le traduzioni lunghe chiudi le app
 | Tasti | Azione |
 |---|---|
 | ⌘O · ⌘N | Apri file · nuova trascrizione |
-| Spazio · J / K / L | Play/pausa · indietro 2 s / pausa / play |
+| Spazio · J / K / L | Play/pausa · indietro 2 s (più lento se va) / pausa a 1× / play (più veloce se va) |
 | ← / → · ⇧← / ⇧→ | ±1 s · sottotitolo precedente / successivo |
 | I / O | Inizio / fine del sottotitolo al cursore |
 | ⌘K · ⌘M · ⌘⇧K | Dividi · unisci col successivo · elimina |

@@ -85,11 +85,13 @@ for your computer (1.5–3 GB), and the translation model if the video needs tra
 - Words Whisper was unsure about are highlighted; an Italian spell checker underlines typos
 - Video preview with the subtitles, and a waveform to zoom, scroll and scrub
 - Drag a subtitle's edges, move it, or press I / O at the playhead
+- Playback from 0.25× to 4×, with − / + buttons next to the speed menu
 
 **Export**
 - SRT, WebVTT, TXT, ASS, and the `.v2srt` project to keep editing later
 - **MP4 with burned-in subtitles** in four styles (classic, big, outlined, word-by-word
   highlight for reels); HDR videos stay HDR
+- **Export just a piece**: two handles on the bar under the video choose where it starts and ends
 
 ---
 
@@ -114,7 +116,7 @@ takes 2–4 seconds per subtitle: close heavy apps during long translations.
 | Keys | Action |
 |---|---|
 | ⌘O · ⌘N | Open file · new transcription |
-| Space · J / K / L | Play/pause · back 2 s / pause / play |
+| Space · J / K / L | Play/pause · back 2 s (slower while playing) / pause at 1× / play (faster while playing) |
 | ← / → · ⇧← / ⇧→ | ±1 s · previous / next subtitle |
 | I / O | Start / end of the subtitle at the playhead |
 | ⌘K · ⌘M · ⌘⇧K | Split · merge with next · delete |
