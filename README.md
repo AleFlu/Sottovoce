@@ -83,6 +83,8 @@ for your computer (1.5–3 GB), and the translation model if the video needs tra
 **Edit**
 - Table and Inspector with millisecond timing, unlimited undo
 - Words Whisper was unsure about are highlighted; an Italian spell checker underlines typos
+- Warnings in three kinds (reading speed and timing, spelling, words to listen to again), with filters above the table and ‹ › to jump between them
+- The Inspector says how to fix each warning ("lengthen by 0.30 s or cut 6 characters") and shows the original line of a translated subtitle
 - Video preview with the subtitles, and a waveform to zoom, scroll and scrub
 - Drag a subtitle's edges, move it, or press I / O at the playhead
 - Playback from 0.25× to 4×, with − / + buttons next to the speed menu

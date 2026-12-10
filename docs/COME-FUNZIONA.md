@@ -290,19 +290,32 @@ veloce, a testo identico. L'app impara la velocità vera e la usa per le stime.
 ```
 ┌───────────────────────────────┬──────────────────────────────┐
 │  Monitor video                │  Inspector                   │
-│  (sottotitoli sopra)          │  testo · inizio · fine       │
-├───────────────────────────────┤  voce · avvisi               │
+│  (sottotitoli sopra)          │  testo · avvisi · originale  │
+├───────────────────────────────┤  tempi · chi parla           │
 │  Forma d'onda + corsia dei    │                              │
 │  sottotitoli                  │                              │
 ├───────────────────────────────┴──────────────────────────────┤
+│  Filtri: Tutti · Lettura · Ortografia · Da riascoltare  ‹ ›  │
 │  Tabella: # · inizio · fine · durata · testo · (originale)   │
 └──────────────────────────────────────────────────────────────┘
 ```
 
-- **Tabella** (`ui/subtitle_timeline.py`): modifica diretta di testo e tempi; segnala
-  sovrapposizioni, sottotitoli troppo veloci, troppo brevi o troppo lunghi.
-- **Inspector**: tempi al millisecondo, testo su più righe, voce. Non tocca mai i dati da solo:
-  manda una richiesta e l'editor crea il comando annullabile.
+- **Tabella** (`ui/subtitle_timeline.py`): modifica diretta di testo e tempi. Se una colonna
+  allargata non ci sta, la tabella scorre di lato con la rotella o due dita.
+- **Avvisi, in tre tipi** (`SubtitleTableModel.row_review`): *lettura* (vuoto, tempi errati,
+  sovrapposto, troppo veloce in rosso; troppo breve e veloce, cioè oltre l'obiettivo di 17
+  caratteri al secondo ma sotto il massimo, in giallo), *ortografia* (giallo) e *da
+  riascoltare*, le parole incerte di Whisper (grigio). Nella cella del testo c'è un pallino
+  per tipo, sempre allo stesso posto; il tooltip della riga li elenca tutti.
+- **Filtri** sopra la tabella (`ui/issue_filter_bar.py`): quante righe ha ogni tipo; un clic
+  mostra solo quelle (un secondo clic torna a Tutti), **‹ ›** vanno al problema precedente o
+  successivo. La riga appena corretta resta visibile finché non si passa a un'altra.
+- **Inspector**: in alto il testo, sotto gli avvisi con il rimedio in numeri ("Allunga di
+  0,30 s o togli 6 caratteri"), le parole da correggere come pulsanti (clic = suggerimenti e
+  "Aggiungi al dizionario") e **Riascolta** per le parole incerte. Poi l'originale, se il
+  sottotitolo è tradotto ("Originale · inglese", si può selezionare e copiare), i tempi al
+  millisecondo e chi parla. Non tocca mai i dati da solo: manda una richiesta e l'editor crea
+  il comando annullabile.
 - **Forma d'onda**: clic per spostarsi, trascinare per lo scrub, rotella o due dita per
   scorrere, ⌘ + rotella o pizzico per lo zoom.
 - **Corsia dei sottotitoli**, come in un programma di montaggio: trascinare un bordo cambia
@@ -522,6 +535,7 @@ app/
 │   ├── project_widget.py         un progetto: le tre tab e il loro stato
 │   ├── home_widget.py, progress_widget.py, result_widget.py
 │   ├── editor_tab.py, workspace.py, subtitle_timeline.py, inspector_widget.py
+│   ├── issue_filter_bar.py       filtri per tipo di avviso sopra la tabella
 │   ├── waveform_widget.py, review_marks.py, find_replace_dialog.py
 │   ├── name_search_dialog.py, network_status.py   Cerca nomi e stato della rete
 │   ├── preview_area.py, transport_bar.py

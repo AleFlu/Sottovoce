@@ -84,6 +84,8 @@ di traduzione (circa 5 GB). Si scaricano una volta sola.
 **Modifica**
 - Tabella e Inspector con tempi al millisecondo, annullamento illimitato
 - Le parole su cui Whisper era incerto sono evidenziate; il correttore italiano sottolinea i refusi
+- Avvisi di tre tipi (velocità di lettura e tempi, ortografia, parole da riascoltare), con i filtri sopra la tabella e ‹ › per passare dall'uno all'altro
+- L'Inspector dice come correggere ogni avviso ("allunga di 0,30 s o togli 6 caratteri") e mostra la riga originale di un sottotitolo tradotto
 - Anteprima del video con i sottotitoli e forma d'onda da ingrandire, scorrere e trascinare
 - Si trascinano i bordi di un sottotitolo, lo si sposta, o si premono I / O sul cursore
 - Riproduzione da 0,25× a 4×, con i pulsanti − / + accanto al menu della velocità
