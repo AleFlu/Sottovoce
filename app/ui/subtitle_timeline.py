@@ -1095,6 +1095,7 @@ class SubtitleTimeline(QWidget):
         self.model.dataModified.connect(self.subtitles_changed)
         self.model.dataModified.connect(self._sync_translation_actions)
         self.model.dataModified.connect(self._issue_timer.start)
+        self.model.checksChanged.connect(self._issue_timer.start)
         self.issue_bar.filter_changed.connect(self.set_issue_filter)
         self.issue_bar.step_requested.connect(self.step_issue)
         self.undo_stack.cleanChanged.connect(self._schedule_status)
@@ -1121,6 +1122,7 @@ class SubtitleTimeline(QWidget):
 
     def _on_spelling_changed(self) -> None:
         self.view.viewport().update()
+        self._issue_timer.start()       # una parola aggiunta al dizionario cambia i conteggi
 
     def load_subtitles(self, subtitles: List[Subtitle],
                        speaker_names: Optional[dict] = None):
@@ -1262,6 +1264,12 @@ class SubtitleTimeline(QWidget):
             if target >= 0:
                 self.view.selectRow(target)
         self._apply_issue_filter()
+        # dopo aver nascosto o mostrato righe la selezionata deve restare sullo schermo
+        cur = self._current_row()
+        if cur >= 0:
+            self.view.updateGeometries()    # barra di scorrimento con le righe di adesso
+            self.view.scrollTo(self.model.index(cur, COL_TEXT),
+                               QAbstractItemView.PositionAtCenter)
 
     def step_issue(self, direction: int) -> None:
         """Va al problema precedente (-1) o successivo (+1) del tipo filtrato; al primo o

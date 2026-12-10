@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QApplication
 
 from core import spelling
 from core.subtitle_model import Subtitle
+from core import subtitle_table_model as stm
 from core.subtitle_table_model import SubtitleTableModel
 
 
@@ -69,7 +70,7 @@ def test_reading_advice_for_fast_but_allowed():
 
 def test_reading_advice_for_too_short_and_overlap():
     sub = Subtitle(0, 0.45, "Sì.")
-    assert ("Troppo breve: dura 0,45 s, almeno 0,83 s. Allunga di 0,38 s.", "warn") \
+    assert ("Troppo breve: dura 0,45 s, almeno 0,833 s. Allunga di 0,39 s.", "warn") \
         in _advice(sub)
     sub = Subtitle(0, 2.12, "Abbastanza lungo.")
     assert _advice(sub, next_start=2.0) == [
@@ -146,4 +147,101 @@ def test_listen_without_player_does_nothing(app):
     tl.load_subtitles([Subtitle(0, 2, "a")])
     tl.inspector.listen_requested.emit(0)          # nessun player: nessun errore
     tl.inspector.listen_requested.emit(7)          # riga che non c'è
+    tl.deleteLater()
+
+
+# ── Revisione finale ─────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("sub", [
+    Subtitle(0, 0.45, "Sì."),                                         # troppo breve
+    Subtitle(0, 0.701, "Ok."),
+    Subtitle(0, 2.0, "Quaranta caratteri esatti in questa riga."[:40]),  # veloce
+    Subtitle(0, 1.0, "Ventisei caratteri qui oh!"),                   # troppo veloce
+])
+def test_following_the_advice_clears_the_warning(sub):
+    import re
+    from dataclasses import replace
+    (line, _), = _advice(sub)
+    longer = float(re.search(r"Allunga di (\d+,\d+) s", line).group(1).replace(",", "."))
+    fixed = replace(sub, end=sub.end + longer)
+    codes = SubtitleTableModel([fixed]).row_review(0).codes
+    if line.startswith("Troppo veloce"):
+        # il consiglio porta al massimo: resta al più "veloce" (sopra l'obiettivo)
+        assert codes in ((), (stm.ISSUE_FAST,))
+    else:
+        assert codes == ()
+
+
+def test_counts_follow_the_dictionary_and_the_limits(app):
+    from core.transcription_config import (
+        ReadabilityLimits, active_readability, set_active_readability)
+    from ui.subtitle_timeline import SubtitleTimeline
+    tl = SubtitleTimeline()
+    tl.load_subtitles([Subtitle(0, 2, "il cittadinno"),                 # 6,5 car/s
+                       Subtitle(3, 5, "Una riga normale.", asr_text="Una riga normale.")])
+    assert tl.issue_bar.btn_spelling.text() == "Ortografia 1"
+    spelling.SPELLER.add_user_word("cittadinno")
+    QApplication.processEvents()
+    assert tl.issue_bar.btn_spelling.text() == "Ortografia 0"
+    old = active_readability()
+    try:
+        set_active_readability(ReadabilityLimits(warn_cps=6.0))   # 6,5 e 8,5 car/s
+        tl.model.refresh_checks()
+        QApplication.processEvents()
+        assert tl.issue_bar.btn_reading.text() == "Lettura 2"
+    finally:
+        set_active_readability(old)
+    tl.deleteLater()
+
+
+def test_word_button_works_while_typing(app):
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QTextCursor
+    from PySide6.QtTest import QTest
+    from ui.workspace import WorkspaceWidget
+    ws = WorkspaceWidget()                 # Inspector e tabella nella stessa finestra
+    tl = ws.timeline
+    ws.resize(1400, 900)
+    ws.show()
+    tl.load_subtitles([Subtitle(0, 3, "il cittadinno vota")])
+    QApplication.processEvents()
+    insp = tl.inspector
+    opened = []
+    insp._show_word_menu = lambda word, button: opened.append(word)
+    ws.activateWindow()
+    QTest.qWaitForWindowActive(ws)
+    insp.text_edit.setFocus()
+    QApplication.processEvents()
+    assert QApplication.focusWidget() is insp.text_edit
+    insp.text_edit.moveCursor(QTextCursor.End)
+    QTest.keyClicks(insp.text_edit, " oggi")            # testo non ancora applicato
+    QApplication.processEvents()
+    btn = insp.spelling_buttons[0]
+    QTest.mousePress(btn, Qt.LeftButton)
+    QApplication.processEvents()            # come fra pressione e rilascio veri
+    assert btn in insp.spelling_buttons, "il pulsante premuto è stato ricreato"
+    QTest.mouseRelease(btn, Qt.LeftButton)
+    QApplication.processEvents()
+    assert opened == ["cittadinno"]
+    ws.deleteLater()
+
+
+def test_selected_row_stays_on_screen_after_a_filter_change(app):
+    from core.subtitle_table_model import FAMILY_SPELLING
+    from ui.subtitle_timeline import SubtitleTimeline
+    tl = SubtitleTimeline()
+    tl.resize(900, 500)
+    tl.show()
+    subs = [Subtitle(i * 3, i * 3 + 2, "il cittadinno" if i % 3 == 0 else "Riga a posto.",
+                     asr_text="" if i % 3 == 0 else "Riga a posto.") for i in range(300)]
+    tl.load_subtitles(subs)
+    QApplication.processEvents()
+    tl.set_issue_filter(FAMILY_SPELLING)
+    tl.view.selectRow(201)
+    tl.view.scrollTo(tl.model.index(201, 0))
+    QApplication.processEvents()
+    tl.set_issue_filter("")
+    QApplication.processEvents()
+    rect = tl.view.visualRect(tl.model.index(201, 0))
+    assert tl.view.viewport().rect().intersects(rect)
     tl.deleteLater()

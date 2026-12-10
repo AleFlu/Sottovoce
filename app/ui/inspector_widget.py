@@ -48,6 +48,12 @@ def _limit(value: float) -> str:
     return f"{value:g}".replace(".", ",")
 
 
+def _up(seconds: float) -> float:
+    """Secondi arrotondati per eccesso al centesimo: seguendo il consiglio l'avviso sparisce
+    (per difetto, 0,38 s su un minimo di 0,833 lasciava la riga troppo breve)."""
+    return math.ceil(seconds * 100 - 1e-9) / 100
+
+
 # Parole da controllare: al massimo tre pulsanti per riga (il pannello è stretto)
 _WORDS_PER_ROW = 3
 
@@ -60,7 +66,9 @@ def reading_advice(sub, review: RowReview, limits, next_start: Optional[float] =
     for code in review.codes:
         if code in (ISSUE_TOO_FAST, ISSUE_FAST) and d > 0:
             limit = limits.max_cps if code == ISSUE_TOO_FAST else limits.warn_cps
-            longer = n / limit - d
+            longer = _up(n / limit - d)
+            while n / (d + longer) > limit:       # virgola mobile: 26 / 1,3 > 20
+                longer = round(longer + 0.01, 2)
             fewer = max(1, math.ceil(n - limit * d - 1e-9))
             fix = (f"Allunga di {_num(longer, 2)} s o togli {fewer} "
                    f"{'carattere' if fewer == 1 else 'caratteri'}.")
@@ -72,10 +80,13 @@ def reading_advice(sub, review: RowReview, limits, next_start: Optional[float] =
                               f"(consigliato {_limit(limit)}). {fix}", "warn"))
         elif code == ISSUE_TOO_SHORT:
             need = limits.min_duration_s
-            lines.append((f"Troppo breve: dura {_num(d, 2)} s, almeno {_num(need, 2)} s. "
-                          f"Allunga di {_num(need - d, 2)} s.", "warn"))
+            longer = _up(need - d)
+            while d + longer < need:
+                longer = round(longer + 0.01, 2)
+            lines.append((f"Troppo breve: dura {_num(d, 2)} s, almeno {_limit(need)} s. "
+                          f"Allunga di {_num(longer, 2)} s.", "warn"))
         elif code == ISSUE_OVERLAP and next_start is not None:
-            lines.append((f"Sovrapposto: finisce {_num(sub.end - next_start, 2)} s dopo "
+            lines.append((f"Sovrapposto: finisce {_num(_up(sub.end - next_start), 2)} s dopo "
                           "l'inizio del successivo.", "err"))
         elif code == ISSUE_END_BEFORE_START:
             lines.append(("Tempi errati: la fine è prima dell'inizio.", "err"))
@@ -232,6 +243,7 @@ class InspectorWidget(QWidget):
         self.listen_btn.setAccessibleName("Riascolta il sottotitolo")
         icons.bind_icon(self.listen_btn, "play", "text", 12)
         self.listen_btn.clicked.connect(self._on_listen)
+        self.listen_btn.setFocusPolicy(Qt.TabFocus)
         li_lay.addWidget(self.listen_btn, 0, Qt.AlignTop)
         layout.addWidget(self._listen_row)
         self._spelling_row.setVisible(False)
@@ -659,6 +671,9 @@ class InspectorWidget(QWidget):
                 btn.setObjectName("inspectorWord")
                 btn.setToolTip(f"Correzioni per «{word}»")
                 btn.setAccessibleName(f"Correggi {word}")
+                # col clic il focus resta al testo: altrimenti il testo si applicava, la riga
+                # si ridisegnava e il pulsante premuto spariva (primo clic perso)
+                btn.setFocusPolicy(Qt.TabFocus)
                 btn.clicked.connect(lambda _=False, w=word, b=btn: self._show_word_menu(w, b))
                 lay.addWidget(btn)
                 self.spelling_buttons.append(btn)

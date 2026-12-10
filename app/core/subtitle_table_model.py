@@ -170,6 +170,8 @@ class SubtitleTableModel(QAbstractTableModel):
 
     # Emesso quando i dati cambiano in modo rilevante per il salvataggio
     dataModified = Signal()
+    # i limiti di leggibilità sono cambiati: avvisi da ricalcolare (i dati no)
+    checksChanged = Signal()
 
     def __init__(self, subtitles: List[Subtitle] | None = None, parent=None):
         super().__init__(parent)
@@ -255,6 +257,7 @@ class SubtitleTableModel(QAbstractTableModel):
             bot = self.index(len(self._subs) - 1, self.columnCount() - 1)
             self.dataChanged.emit(top, bot, [Qt.BackgroundRole, Qt.ForegroundRole,
                                              Qt.ToolTipRole])
+        self.checksChanged.emit()
 
     def _emit_adjacent(self, row: int):
         """Forza il refresh delle righe adiacenti (per overlap warnings)."""
