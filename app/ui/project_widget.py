@@ -55,7 +55,7 @@ from ui.editor_tab import EditorTab
 from ui.export_dialogs import ask_save_path
 from ui.export_panel import ExportPanel
 from ui.export_tab import ExportTab
-from ui.prefs import add_recent, write_config
+from ui.prefs import add_recent, write_config, write_found_names
 
 logger = logging.getLogger(__name__)
 
@@ -442,6 +442,7 @@ class ProjectWidget(QWidget):
         config = self.home.current_config()
         self._confirm_translation_download(config)
         write_config(QSettings("VideoSRT", "v2"), config, self.home.config_name())
+        write_found_names(QSettings("VideoSRT", "v2"), self.home.found_names())
         self._pending_config = config
         self._go_progress()
         self._set_title(Path(source_path).stem)

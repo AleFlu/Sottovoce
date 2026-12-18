@@ -204,6 +204,13 @@ def test_parse_glossary():
     assert parse_glossary("") == ()
 
 
+def test_parse_glossary_drops_list_bullets():
+    """Un elenco incollato con i pallini: "•" finiva nella frase data a Whisper."""
+    assert parse_glossary("• Arrakis, • Muad'Dib • Shai-Hulud\u2028- Usul, – Leto") == (
+        "Arrakis", "Muad'Dib", "Shai-Hulud", "Usul", "Leto")
+    assert parse_glossary("Spider-Man, -5") == ("Spider-Man", "-5")
+
+
 # ── Round-trip ────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("cfg", [TranscriptionConfig(), _custom_config()])
@@ -1280,3 +1287,9 @@ def test_merge_glossary_stops_at_max_terms():
 def test_merge_glossary_skips_invalid_terms():
     from core.transcription_config import merge_glossary
     assert merge_glossary("", ["a,b", "x" * 101, "Leto"]) == "Leto"
+
+
+def test_remove_terms_ignores_case_and_keeps_the_rest():
+    from core.transcription_config import remove_terms
+    assert remove_terms("Rossi, Usul, Arrakis", ["usul"]) == "Rossi, Arrakis"
+    assert remove_terms("  Rossi ,  Bianchi", ["Usul"]) == "  Rossi ,  Bianchi"

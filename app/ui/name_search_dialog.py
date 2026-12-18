@@ -189,7 +189,7 @@ class NameSearchDialog(QDialog):
         if not self._network.online():
             self.status_lbl.setText(OFFLINE_HINT)
             return
-        title = " ".join(self.title_edit.text().split())
+        title = self.search_title()
         if not title:
             self.status_lbl.setText("Scrivi il titolo del film o della serie.")
             return
@@ -281,6 +281,10 @@ class NameSearchDialog(QDialog):
         self._busy = False
         self._sync_search_btn()
         self.status_lbl.setText(message)
+
+    def search_title(self) -> str:
+        """Il titolo scritto nella finestra."""
+        return " ".join(self.title_edit.text().split())
 
     def chosen_names(self) -> List[str]:
         """I nomi spuntati, nell'ordine dell'elenco."""

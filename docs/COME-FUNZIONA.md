@@ -134,6 +134,9 @@ flowchart TD
    nella lingua del video, perché una frase in un'altra lingua finiva copiata nei sottotitoli.
    Misurato su clip italiane e inglesi, il glossario non aggiunge errori: in italiano le parole
    sbagliate restano le stesse, in inglese scendono dal 20,0 % al 16,9 %.
+   Un glossario lungo però **rallenta**: si ripassa a Whisper a ogni finestra di 30 secondi, e con
+   tanti nomi che non c'entrano col video Whisper scarta il risultato e ritenta (75 s di clip:
+   73 s senza glossario, 85 con 10 termini, 240–280 con 20). Oltre 15 termini la Home lo dice.
    Ogni parola esce con inizio, fine e probabilità.
 
    **Cerca nomi**, accanto al glossario, propone i nomi di un film o di una serie. Il titolo
@@ -145,7 +148,8 @@ flowchart TD
    ma stacca i termini del mondo del film dai titoli e dai nomi ("Sith Lord Count Dooku" →
    "Sith", "Dooku"), lascia fuori l'introduzione (regista e attori) e gli attori del cast
    ("interpretato da", "as") e ordina per frequenza: nessun modello, quindi è istantanea. I nomi arrivano come caselle da spuntare e si aggiungono in fondo al glossario,
-   senza toccare quello che c'è già scritto. È l'unica funzione che va in rete, e manda solo il
+   senza toccare quello che c'è già scritto. Valgono per quel video: scegliendone un altro, o
+   cercando un altro titolo, si tolgono da soli; quelli scritti a mano restano. È l'unica funzione che va in rete, e manda solo il
    titolo, con i certificati HTTPS del sistema: senza internet il pulsante è grigio, e un
    errore di rete diventa un messaggio nella finestra.
 5. **Parlato saltato.** Se il VAD dice "qui c'è voce" ma Whisper non ha scritto nulla, quel

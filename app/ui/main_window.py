@@ -46,8 +46,8 @@ from core.transcription_config import (
 from ui.project_widget import ProjectWidget, autosave_in_use
 from ui.project_tab_bar import ProjectTabBar
 from ui import icons, theme
-from ui.prefs import (CONFIG_DIR_KEY, default_config, read_config, read_list, write_config,
-                      RECENT_KEY)
+from ui.prefs import (CONFIG_DIR_KEY, FoundNames, default_config, read_config, read_found_names,
+                      read_list, write_config, write_found_names, RECENT_KEY)
 from ui.widgets import protect_extension_buttons
 
 _SETTINGS_RECENT = RECENT_KEY
@@ -628,6 +628,7 @@ class MainWindow(QMainWindow):
                                    default_model=recommended_model())
         try:
             pw.home.apply_config(config, name)
+            pw.home.set_found_names(read_found_names(QSettings("VideoSRT", "v2")))
         except ValueError as e:
             logger.warning("Configurazione salvata non applicabile, uso i predefiniti: %s", e)
 
@@ -638,7 +639,9 @@ class MainWindow(QMainWindow):
             pw.home.check_config(config)
         for pw in self._projects:
             pw.home.apply_config(config, name)
+            pw.home.set_found_names(FoundNames())      # il glossario ora è quello del file
         write_config(QSettings("VideoSRT", "v2"), config, name)
+        write_found_names(QSettings("VideoSRT", "v2"), FoundNames())
         set_active_readability(config.readability)
         for pw in self._projects:
             pw.timeline.model.refresh_checks()

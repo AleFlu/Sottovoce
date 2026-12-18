@@ -66,6 +66,10 @@ FILE_FILTER = f"Configurazione Sottovoce (*{EXTENSION});;Tutti i file (*.*)"
 MAX_FILE_BYTES = 1024 * 1024
 MAX_PROMPT_CHARS = 2000
 MAX_GLOSSARY_TERMS = 100
+# Oltre questi termini la Home avvisa che la trascrizione rallenta. Misurato su 75 s di Pulp
+# Fiction con nomi di altri film: vuoto 73 s, 10 termini 85 s, 20 termini 240-280 s (Whisper
+# scarta il risultato e ritenta). I 12 predefiniti sono parole comuni e stanno sotto.
+LONG_GLOSSARY_TERMS = 15
 MAX_GLOSSARY_TERM_CHARS = 100
 AUTO_LANGUAGE = "auto"
 
@@ -197,11 +201,17 @@ def glossary_sentence(terms, language: Optional[str]) -> Optional[str]:
     return template.format(body)
 
 
+# Separatori dei termini: virgola, a capo (QLineEdit incolla U+2028) e pallini degli elenchi
+_TERM_SEP_RE = re.compile("[,\\n\\r\u2028\u2029•▪◦‣●○]")
+_LIST_DASH_RE = re.compile(r"^[-–—*·]\s+")
+
+
 def parse_glossary(text: str) -> Tuple[str, ...]:
-    """Termini separati da virgola (o a capo) → tupla senza vuoti né duplicati."""
+    """Termini separati da virgola (o a capo) → tupla senza vuoti né duplicati. I pallini e
+    i trattini di un elenco incollato si tolgono."""
     terms = []
-    for raw in str(text).replace("\n", ",").split(","):
-        term = " ".join(raw.split())
+    for raw in _TERM_SEP_RE.split(str(text)):
+        term = _LIST_DASH_RE.sub("", " ".join(raw.split()))
         if term and term not in terms:
             terms.append(term)
     return tuple(terms)
@@ -225,6 +235,15 @@ def merge_glossary(text: str, names: Sequence[str]) -> str:
         terms.append(name)
         seen.add(name.casefold())
     return ", ".join(terms)
+
+
+def remove_terms(text: str, names: Iterable[str]) -> str:
+    """Il glossario ``text`` senza i ``names`` (maiuscole ignorate); se non ce n'è nessuno
+    resta com'è."""
+    gone = {str(n).casefold() for n in names}
+    terms = parse_glossary(text)
+    kept = [t for t in terms if t.casefold() not in gone]
+    return text if len(kept) == len(terms) else ", ".join(kept)
 
 
 def _check_glossary(path: str, value: Any) -> Tuple[str, ...]:

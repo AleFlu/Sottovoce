@@ -914,3 +914,15 @@ def test_export_tab_original_srt_and_project_stays_translated(project, fakes, mo
     project._on_tab_save_v2srt()
     saved, _ = load_project(out["path"])
     assert [(s.text, s.source_text) for s in saved.subtitles] == [("Ciao.", "Hi.")]
+
+
+def test_start_remembers_which_names_were_searched(project, tmp_path):
+    """I nomi di "Cerca nomi" si salvano con la configurazione: alla riapertura dell'app si
+    sa quali togliere dal glossario al video successivo."""
+    from PySide6.QtCore import QSettings
+
+    from ui.prefs import FoundNames, read_found_names
+    found = FoundNames(("Usul",), "Dune", str(tmp_path / "clip.mp4"))
+    project.home.set_found_names(found)
+    _start(project, tmp_path, "it", "it")
+    assert read_found_names(QSettings("VideoSRT", "v2")) == found

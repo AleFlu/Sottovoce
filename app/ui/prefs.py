@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Optional, Tuple
 
 from core.transcription_config import AUTO_LANGUAGE, TranscriptionConfig
@@ -90,3 +90,35 @@ def write_config(settings, config: TranscriptionConfig, name: str = "") -> None:
     """Ricorda ``config`` come ultima configurazione usata."""
     settings.setValue(CONFIG_KEY, config.to_json())
     settings.setValue(CONFIG_NAME_KEY, name)
+
+
+FOUND_NAMES_KEY = "glossary_found_names"       # JSON: nomi di "Cerca nomi" nel glossario
+
+
+@dataclass(frozen=True)
+class FoundNames:
+    """Nomi messi nel glossario da "Cerca nomi", col titolo cercato e il video per cui
+    valgono ("" = video non ancora scelto): al video successivo si tolgono."""
+    names: Tuple[str, ...] = ()
+    title: str = ""
+    source: str = ""
+
+
+def read_found_names(settings) -> FoundNames:
+    """Gli ultimi nomi trovati; vuoto se mancano o non sono leggibili."""
+    raw = settings.value(FOUND_NAMES_KEY, "")
+    if not raw or not isinstance(raw, str):
+        return FoundNames()
+    try:
+        data = json.loads(raw)
+        return FoundNames(tuple(str(n) for n in data["names"]), str(data["title"]),
+                          str(data["source"]))
+    except (ValueError, TypeError, KeyError) as e:
+        log.warning("Nomi trovati salvati non validi, li ignoro: %s", e)
+        return FoundNames()
+
+
+def write_found_names(settings, found: FoundNames) -> None:
+    settings.setValue(FOUND_NAMES_KEY, json.dumps(
+        {"names": list(found.names), "title": found.title, "source": found.source},
+        ensure_ascii=False))

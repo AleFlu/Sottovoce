@@ -201,6 +201,9 @@ def test_home_adds_chosen_names_after_typed_glossary(app, monkeypatch):
 
         def chosen_names(self):
             return ["Usul", "rossi"]
+
+        def search_title(self):
+            return "Dune"
     monkeypatch.setattr(home_widget, "NameSearchDialog", FakeDialog)
     home = home_widget.HomeWidget()
     home._source_path = "/x/Dune.Part.Two.2024.1080p.mkv"
@@ -287,3 +290,139 @@ def test_select_all_button(app):
     assert d.chosen_names() == [] and d.select_all_btn.text() == "Seleziona tutti"
     d.names_list.item(0).setCheckState(Qt.Checked)        # uno solo: si può ancora selezionare tutto
     assert d.select_all_btn.text() == "Seleziona tutti"
+
+
+# ── I nomi trovati valgono per il loro video ─────────────────────────────────
+# (nomi di altri film nel glossario: trascrizione fino a 4 volte più lenta)
+
+def _home_with_search(monkeypatch):
+    """Home e funzione che simula una ricerca: titolo cercato e nomi spuntati."""
+    monkeypatch.setattr(network_status, "shared", _online)
+    answer = {}
+
+    class FakeDialog:
+        def __init__(self, *a, **k):
+            pass
+
+        def exec(self):
+            return QDialog.Accepted
+
+        def chosen_names(self):
+            return answer["names"]
+
+        def search_title(self):
+            return answer["title"]
+    monkeypatch.setattr(home_widget, "NameSearchDialog", FakeDialog)
+    home = home_widget.HomeWidget()
+
+    def search(title, *names):
+        answer.update(title=title, names=list(names))
+        home._open_name_search()
+    return home, search
+
+
+def _clips(tmp_path, *names):
+    out = []
+    for name in names:
+        (tmp_path / name).write_bytes(b"x" * 10)
+        out.append(str(tmp_path / name))
+    return out
+
+
+def test_found_names_leave_with_their_video(app, monkeypatch, tmp_path):
+    dune, potter = _clips(tmp_path, "Dune.mp4", "Harry Potter.mp4")
+    home, search = _home_with_search(monkeypatch)
+    home._on_file_selected(dune)
+    home.glossary_edit.setText("Rossi, Usul")
+    search("Dune", "Usul", "Arrakis")
+    home._on_file_selected(dune)                       # lo stesso video: restano
+    assert home.glossary_edit.text() == "Rossi, Usul, Arrakis"
+    home._on_file_selected(potter)
+    assert home.glossary_edit.text() == "Rossi, Usul"  # scritti a mano: restano
+    assert home.glossary_note.full_text() == "Tolto 1 nome del video precedente"
+
+
+def test_names_searched_before_choosing_the_file_stay(app, monkeypatch, tmp_path):
+    dune, potter = _clips(tmp_path, "Dune.mp4", "Harry Potter.mp4")
+    home, search = _home_with_search(monkeypatch)
+    home.glossary_edit.setText("")
+    search("Dune", "Usul")
+    home._on_file_selected(dune)
+    assert home.glossary_edit.text() == "Usul"
+    home._on_file_selected(potter)
+    assert home.glossary_edit.text() == ""
+
+
+def test_new_search_replaces_only_another_title(app, monkeypatch):
+    home, search = _home_with_search(monkeypatch)
+    home.glossary_edit.setText("Rossi")
+    search("Dune", "Usul")
+    search("dune", "Arrakis")                          # stesso film: si aggiungono
+    assert home.glossary_edit.text() == "Rossi, Usul, Arrakis"
+    search("Harry Potter", "Hagrid")
+    assert home.glossary_edit.text() == "Rossi, Hagrid"
+
+
+def test_found_names_are_remembered_after_a_restart(app, monkeypatch, tmp_path):
+    from PySide6.QtCore import QSettings
+    from ui.prefs import read_found_names, write_found_names
+    dune, potter = _clips(tmp_path, "Dune.mp4", "Harry Potter.mp4")
+    home, search = _home_with_search(monkeypatch)
+    home._on_file_selected(dune)
+    home.glossary_edit.setText("Rossi")
+    search("Dune", "Usul")
+    settings = QSettings(str(tmp_path / "s.ini"), QSettings.IniFormat)
+    write_found_names(settings, home.found_names())
+    again = home_widget.HomeWidget()
+    again.glossary_edit.setText("Rossi, Usul")
+    again.set_found_names(read_found_names(settings))
+    again._on_file_selected(potter)
+    assert again.glossary_edit.text() == "Rossi"
+    settings.setValue("glossary_found_names", "{rotto")
+    assert read_found_names(settings).names == ()
+
+
+def test_long_glossary_warns_it_is_slow(app):
+    home = home_widget.HomeWidget()
+    assert home.glossary_note.isHidden()               # i predefiniti non avvisano
+    home.glossary_edit.setText(", ".join(f"nome{i}" for i in range(16)))
+    assert not home.glossary_note.isHidden()
+    assert home.glossary_note.full_text() == "16 termini: trascrizione più lenta"
+    home.glossary_edit.setText("Rossi")
+    assert home.glossary_note.isHidden()
+
+
+def test_dialog_search_title_is_the_one_in_the_field(app):
+    dlg = NameSearchDialog("Dune", "it", _online())
+    dlg.title_edit.setText("  Dune   2 ")
+    assert dlg.search_title() == "Dune 2"
+
+
+def test_window_remembers_found_names_and_import_forgets_them(app, monkeypatch, tmp_path):
+    """Una finestra nuova sa quali nomi vengono da "Cerca nomi"; una configurazione importata
+    porta il suo glossario, che al cambio di video non si tocca."""
+    from dataclasses import replace
+
+    import platform_support
+    from PySide6.QtCore import QSettings
+
+    from core.transcription_config import DecodingOptions, TranscriptionConfig
+    from ui.main_window import MainWindow
+    from ui.prefs import FoundNames, read_found_names, write_config, write_found_names
+    monkeypatch.setattr(platform_support, "app_cache_dir", lambda: tmp_path)
+    dune, potter = _clips(tmp_path, "Dune.mp4", "Harry Potter.mp4")
+    settings = QSettings("VideoSRT", "v2")
+    config = replace(TranscriptionConfig(), decoding=DecodingOptions(glossary=("Rossi", "Usul")))
+    write_config(settings, config)
+    write_found_names(settings, FoundNames(("Usul",), "Dune", dune))
+    win = MainWindow(ffmpeg_ok=True, model_ok=False)
+    home = win._projects[0].home
+    home._on_file_selected(potter)
+    assert home.glossary_edit.text() == "Rossi"
+    home.set_found_names(FoundNames(("Usul",), "Dune", dune))
+    win._apply_config_everywhere(config, "dune")
+    home._on_file_selected(potter)
+    assert home.glossary_edit.text() == "Rossi, Usul"
+    assert read_found_names(QSettings("VideoSRT", "v2")).names == ()
+    win._projects[0].teardown()
+    win.deleteLater()

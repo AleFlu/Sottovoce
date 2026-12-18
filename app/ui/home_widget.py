@@ -49,11 +49,12 @@ from core.spelling import SPELLER
 from core.name_extraction import title_from_filename
 from core.name_search import wiki_language
 from core.transcription_config import (
-    AUTO_LANGUAGE, TranscriptionConfig, merge_glossary, parse_glossary)
+    AUTO_LANGUAGE, LONG_GLOSSARY_TERMS, TranscriptionConfig, merge_glossary, parse_glossary,
+    remove_terms)
 from core.translation_models import (
     CUSTOM_PATH_SETTINGS_KEY, SPEED_SETTINGS_KEY, default_secs_per_cue,
     llama_unavailable_reason, resolve_model, speed_key, translation_minutes)
-from ui.prefs import RECENT_KEY, add_recent, default_config, read_list
+from ui.prefs import RECENT_KEY, FoundNames, add_recent, default_config, read_list
 from ui.widgets import DepsBanner, ElidedLabel, SwitchPill, ToggleSwitch, fmt_size
 from ui import icons, network_status, theme
 from ui.name_search_dialog import NameSearchDialog
@@ -386,6 +387,9 @@ class _MoreBox(QWidget):
         self.header.setText(("▾ " if self._open else "▸ ") + self._title)
 
 
+_GLOSSARY_TITLE = "Glossario (termini separati da virgola)"
+
+
 def _media_minutes(path: str) -> float:
     """Durata stimata del media in minuti, dalla dimensione del file (la stessa stima
     della trascrizione col modello più lento, che va circa in tempo reale)."""
@@ -591,6 +595,7 @@ class HomeWidget(QWidget):
         mono = (f"font-size: 11px; color: {c('dim')}; background: transparent;"
                 f" font-family: {theme.FONT_MONO};")
         self._model_hint.setStyleSheet(mono)
+        self.glossary_note.setStyleSheet(mono)
         self._speakers_hint.setStyleSheet(mono)
         self._translate_hint.setStyleSheet(mono)
         self._more_box.header.setStyleSheet(
@@ -855,7 +860,16 @@ class HomeWidget(QWidget):
 
         # Glossario: termini inglesi, marchi, nomi propri (hotwords di faster-whisper)
         row_g, gl = self._set_row()
-        gl.addWidget(self._field("Glossario (termini separati da virgola)"))
+        self._glossary_title = self._field(_GLOSSARY_TITLE)
+        # Accanto al titolo (nessuna riga in più, il pannello resta alto uguale): troppi
+        # termini, nomi del video precedente tolti
+        self.glossary_note = ElidedLabel("", Qt.ElideRight)
+        self.glossary_note.hide()
+        g_head = QHBoxLayout()
+        g_head.setSpacing(8)
+        g_head.addWidget(self._glossary_title)
+        g_head.addWidget(self.glossary_note, 1)
+        gl.addLayout(g_head)
         gl.addSpacing(6)
         self.glossary_edit = QLineEdit()
         self.glossary_edit.setAccessibleName("Glossario")
@@ -865,6 +879,7 @@ class HomeWidget(QWidget):
             "Whisper li tiene presenti per tutta la trascrizione."
         )
         self.glossary_edit.setStyleSheet(_line_edit_ss())
+        self._found_names = FoundNames()
         self.glossary_edit.textChanged.connect(self._on_glossary_text)
         self.glossary_edit.setText(", ".join(self._config.decoding.glossary))
         g_line = QHBoxLayout()
@@ -1035,6 +1050,7 @@ class HomeWidget(QWidget):
             self._on_file_error(Path(path).suffix.lstrip(".").lower())
             return
         self._source_path = path
+        self._drop_previous_names(path)
         self.drop.show_loaded(path)
         self._set_start_btn_state(True)
         self._update_estimate()
@@ -1164,17 +1180,64 @@ class HomeWidget(QWidget):
             if online else network_status.OFFLINE_HINT)
 
     def _open_name_search(self) -> None:
-        """Nomi del film da Wikipedia; quelli spuntati vanno in fondo al glossario."""
+        """Nomi del film da Wikipedia; quelli spuntati vanno in fondo al glossario. Cercando
+        un altro titolo prendono il posto di quelli trovati prima."""
         dialog = NameSearchDialog(title_from_filename(self._source_path or ""),
                                   wiki_language(self.lang_combo.currentData()),
                                   self._network, self)
         if dialog.exec() == QDialog.Accepted:
-            self.glossary_edit.setText(
-                merge_glossary(self.glossary_edit.text(), dialog.chosen_names()))
+            title, found = dialog.search_title(), self._found_names
+            same = title.casefold() == found.title.casefold()
+            text = self.glossary_edit.text()
+            if not same:
+                text = remove_terms(text, found.names)
+            before = set(parse_glossary(text))
+            merged = merge_glossary(text, dialog.chosen_names())
+            added = tuple(t for t in parse_glossary(merged) if t not in before)
+            self._found_names = FoundNames((found.names if same else ()) + added, title,
+                                           self._source_path or "")
+            self.glossary_edit.setText(merged)
+
+    def found_names(self) -> FoundNames:
+        """Nomi del glossario arrivati da "Cerca nomi" (da ricordare con la configurazione)."""
+        return self._found_names
+
+    def set_found_names(self, found: FoundNames) -> None:
+        self._found_names = found
+
+    def _drop_previous_names(self, path: str) -> None:
+        """Scelto un altro video, toglie dal glossario i nomi cercati per quello di prima:
+        nomi estranei rallentano Whisper fino a 4 volte. Quelli scritti a mano restano."""
+        found = self._found_names
+        if not found.names:
+            return
+        title = title_from_filename(path)
+        if (not found.source or found.source == path
+                or (title and title == title_from_filename(found.source))):
+            self._found_names = replace(found, source=path)
+            return
+        self._found_names = FoundNames()
+        before = self.glossary_edit.text()
+        after = remove_terms(before, found.names)
+        n = len(parse_glossary(before)) - len(parse_glossary(after))
+        if n:
+            self.glossary_edit.setText(after)
+            self._set_glossary_note("Tolto 1 nome del video precedente" if n == 1
+                                    else f"Tolti {n} nomi del video precedente")
+
+    def _set_glossary_note(self, text: str) -> None:
+        self._glossary_title.setText("Glossario" if text else _GLOSSARY_TITLE)
+        self.glossary_note.setText(text)
+        self.glossary_note.setVisible(bool(text))
 
     def _on_glossary_text(self, text: str) -> None:
-        """Le parole del glossario non sono errori nel controllo ortografico dell'editor."""
-        SPELLER.set_glossary(self, parse_glossary(text))
+        """Le parole del glossario non sono errori nel controllo ortografico dell'editor; un
+        glossario lungo avvisa che rallenta la trascrizione."""
+        terms = parse_glossary(text)
+        SPELLER.set_glossary(self, terms)
+        self._set_glossary_note(
+            f"{len(terms)} termini: trascrizione più lenta"
+            if len(terms) > LONG_GLOSSARY_TERMS else "")
 
     def current_config(self) -> TranscriptionConfig:
         """Configurazione completa con le scelte attuali dei controlli.
